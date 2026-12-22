@@ -95,7 +95,11 @@ impl Group {
 
     /// How many posts this device has not shown yet.
     pub fn unseen(&self) -> usize {
-        self.statuses.iter().filter(|status| !status.viewed).count()
+        let now = crate::util::now();
+        self.statuses
+            .iter()
+            .filter(|status| !status.viewed && status.deleted_at.is_none() && status.is_live(now))
+            .count()
     }
 }
 
@@ -105,7 +109,10 @@ impl Group {
 pub fn grouped(statuses: &[StatusUpdate]) -> Vec<Group> {
     let now = crate::util::now();
     let mut groups: Vec<Group> = Vec::new();
-    for status in statuses.iter().filter(|status| status.is_live(now)) {
+    for status in statuses
+        .iter()
+        .filter(|status| status.is_live(now) && status.deleted_at.is_none())
+    {
         match groups
             .iter_mut()
             .find(|group| group.sender == status.sender)
@@ -131,6 +138,62 @@ pub fn grouped(statuses: &[StatusUpdate]) -> Vec<Group> {
 }
 
 /// Stable id of a poster's row, for tests.
+/// The kept posts that are no longer live, or that their poster took back,
+/// grouped by poster for the Past updates section: the newest run first, and
+/// oldest post first inside a run so the viewer plays them in order.
+pub fn past(statuses: &[StatusUpdate]) -> Vec<Group> {
+    let now = crate::util::now();
+    let mut groups: Vec<Group> = Vec::new();
+    for status in statuses
+        .iter()
+        .filter(|status| !status.is_live(now) || status.deleted_at.is_some())
+    {
+        match groups
+            .iter_mut()
+            .find(|group| group.sender == status.sender)
+        {
+            Some(group) => group.statuses.push(status.clone()),
+            None => groups.push(Group {
+                sender: status.sender.clone(),
+                name: status.display_name(),
+                statuses: vec![status.clone()],
+            }),
+        }
+    }
+    for group in &mut groups {
+        group.statuses.sort_by_key(|status| status.timestamp);
+    }
+    groups.sort_by_key(|group| std::cmp::Reverse(group.latest()));
+    groups
+}
+
+/// The run of one poster's posts the viewer shows: their live ones, or with
+/// keeping on the kept ones they had before.
+pub fn run(statuses: &[StatusUpdate], sender: &str, keep: bool) -> Vec<StatusUpdate> {
+    let live = grouped(statuses)
+        .into_iter()
+        .find(|group| group.sender == sender)
+        .map(|group| group.statuses)
+        .filter(|posts| !posts.is_empty());
+    if live.is_some() || !keep {
+        return live.unwrap_or_default();
+    }
+    past(statuses)
+        .into_iter()
+        .find(|group| group.sender == sender)
+        .map(|group| group.statuses)
+        .unwrap_or_default()
+}
+
+/// The heading that separates the kept posts from the live ones.
+fn heading(ui: &mut egui::Ui, palette: &Palette, text: &str) {
+    Frame::new()
+        .inner_margin(Margin::symmetric(24, 10))
+        .show(ui, |ui| {
+            theme::text(ui, text, theme::regular(13.0), palette.secondary);
+        });
+}
+
 pub fn row_id(sender: &str) -> egui::Id {
     egui::Id::unique(("status-row", sender))
 }
@@ -140,6 +203,11 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     schedule_expiry(ui.ctx(), &app.statuses);
     let groups = grouped(&app.statuses);
+    let kept = if app.settings.keep_statuses {
+        past(&app.statuses)
+    } else {
+        Vec::new()
+    };
     let mut actions = Vec::new();
     // The rows start right under the header, as the chat header's line.
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -148,7 +216,7 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            if groups.is_empty() {
+            if groups.is_empty() && kept.is_empty() {
                 let (title, body) = if app.statuses_loaded {
                     (
                         gettext(app.locale, "No updates"),
@@ -178,6 +246,12 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
             }
             for group in &groups {
                 row(app, ui, group, &mut actions);
+            }
+            if !kept.is_empty() {
+                heading(ui, &palette, gettext(app.locale, "Past updates").as_ref());
+                for group in &kept {
+                    row(app, ui, group, &mut actions);
+                }
             }
         });
     app.actions.extend(actions);
@@ -454,11 +528,12 @@ pub(crate) fn card_rect_id() -> egui::Id {
 fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
     let palette = app.palette;
     let locale = app.locale;
-    let groups = grouped(&app.statuses);
-    let Some(group) = groups
-        .into_iter()
-        .find(|group| group.sender == sender && !group.statuses.is_empty())
-    else {
+    let posts = run(&app.statuses, sender, app.settings.keep_statuses);
+    let Some(group) = posts.first().map(|first| Group {
+        sender: sender.to_owned(),
+        name: first.display_name(),
+        statuses: posts.clone(),
+    }) else {
         // The poster's statuses expired or were revoked: the page closes the
         // viewer after drawing, as it applies every action.
         app.actions.push(Action::CloseStatusViewer);
@@ -469,7 +544,7 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
     let index = app.status_index.min(group.statuses.len() - 1);
     let status = group.statuses[index].clone();
     // What is drawn is seen: the app marks it, when the window shows it.
-    if !status.viewed {
+    if !status.viewed && status.is_live(crate::util::now()) {
         app.actions.push(Action::MarkStatusViewed {
             id: status.id.clone(),
             sender: group.sender.clone(),
@@ -629,6 +704,7 @@ fn post(
                         picture_area,
                         widgets::file_image(ui, path).fit_to_exact_size(picture_area.size()),
                     );
+                    save_button(app, ui, picture_area, status, path, actions);
                 }
                 None => missing(
                     ui,
@@ -676,18 +752,21 @@ fn post(
             let picture_area =
                 Rect::from_center_size(pos2(inner.center().x, top + picture.y / 2.0), picture);
             match path {
-                Some(path) => clip(
-                    app,
-                    ui,
-                    ClipArea {
-                        picture: picture_area,
-                        controls: controls_area(picture_area, inner),
-                    },
-                    status,
-                    path,
-                    playing,
-                    actions,
-                ),
+                Some(path) => {
+                    clip(
+                        app,
+                        ui,
+                        ClipArea {
+                            picture: picture_area,
+                            controls: controls_area(picture_area, inner),
+                        },
+                        status,
+                        path,
+                        playing,
+                        actions,
+                    );
+                    save_button(app, ui, picture_area, status, path, actions);
+                }
                 None => {
                     let failed = media.path.is_some() || status.download_failed;
                     // A clip downloads once its post is on screen.
@@ -725,6 +804,53 @@ fn post(
                 palette.secondary,
             );
         }
+    }
+}
+
+/// A Save button over a post's picture or clip: a copy of the media as a
+/// file, through the dialog and copy a chat attachment uses. It sits inside
+/// the picture's bottom right corner, out of the caption's way.
+fn save_button(
+    app: &App,
+    ui: &mut egui::Ui,
+    area: Rect,
+    status: &StatusUpdate,
+    path: &std::path::Path,
+    actions: &mut Vec<Action>,
+) {
+    if !app.settings.save_statuses {
+        return;
+    }
+    let size = Vec2::splat(34.0);
+    let rect = Rect::from_min_size(
+        pos2(area.right() - size.x - 10.0, area.bottom() - size.y - 10.0),
+        size,
+    );
+    if !area.contains_rect(rect) {
+        return;
+    }
+    ui.painter()
+        .circle_filled(rect.center(), size.x / 2.0, Color32::from_black_alpha(96));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
+    );
+    let label = gettext(app.locale, "Save");
+    if theme::icon_button(
+        &mut child,
+        Icon::Download,
+        18.0,
+        Color32::WHITE,
+        Color32::WHITE,
+        label.as_ref(),
+    )
+    .clicked()
+    {
+        actions.push(Action::SaveAttachmentAs {
+            path: path.to_owned(),
+            name: crate::ui::conversation::attachment_name(&status.content, path),
+        });
     }
 }
 
@@ -1140,6 +1266,7 @@ mod tests {
             background: None,
             viewed,
             download_failed: false,
+            deleted_at: None,
         }
     }
 

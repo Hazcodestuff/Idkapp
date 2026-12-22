@@ -1590,6 +1590,11 @@ impl App {
             account.backend.send(Command::SetKeepChatsArchived(
                 app.settings.keep_chats_archived,
             ));
+            account
+                .backend
+                .send(Command::SetStatusKeep(crate::settings::StatusKeep::from(
+                    &app.settings,
+                )));
         }
         let login_waker = waker.clone();
         app.login_item.read(move || login_waker.wake());
@@ -2265,6 +2270,11 @@ impl App {
         account.backend.send(Command::SetKeepChatsArchived(
             self.settings.keep_chats_archived,
         ));
+        account
+            .backend
+            .send(Command::SetStatusKeep(crate::settings::StatusKeep::from(
+                &self.settings,
+            )));
         self.account_before_adding = Some(self.account().id.clone());
         self.park_composer();
         self.clear_account_ui();
@@ -3146,14 +3156,12 @@ impl App {
             .is_some_and(|(chat, _)| self.open_chat.as_deref() == Some(chat.as_str()))
     }
 
-    /// The run of statuses the viewer shows, oldest first, if any.
+    /// The run of statuses the viewer shows, oldest first, if any: a poster's
+    /// live posts, or with keeping on the kept ones they had before.
     fn shown_run(&self) -> Option<Vec<crate::model::StatusUpdate>> {
         let sender = self.status_viewer.as_ref()?;
-        crate::ui::updates::grouped(&self.statuses)
-            .into_iter()
-            .find(|group| &group.sender == sender)
-            .map(|group| group.statuses)
-            .filter(|run| !run.is_empty())
+        let run = crate::ui::updates::run(&self.statuses, sender, self.settings.keep_statuses);
+        (!run.is_empty()).then_some(run)
     }
 
     /// The id of the status the viewer shows, if any.
@@ -7907,6 +7915,16 @@ impl App {
         self.settings_dirty = true;
     }
 
+    /// Hands the status keeping settings to every account's worker, which
+    /// decides what the archive drops and fetches a kept post's clip as it
+    /// arrives.
+    fn send_status_keep(&mut self) {
+        let keep = crate::settings::StatusKeep::from(&self.settings);
+        for account in &self.accounts {
+            account.backend.send(Command::SetStatusKeep(keep));
+        }
+    }
+
     /// Hands the devices picked in Settings to everything that opens one: the
     /// sound threads (recording and the shared output) and every account's
     /// calls. A recording or call already running keeps its own.
@@ -11070,6 +11088,20 @@ impl App {
                 for account in &self.accounts {
                     account.backend.send(Command::SetKeepChatsArchived(keep));
                 }
+            }
+            Action::SetSaveStatuses(save) => {
+                self.settings.save_statuses = save;
+                self.mark_settings_dirty();
+            }
+            Action::SetKeepStatuses(keep) => {
+                self.settings.keep_statuses = keep;
+                self.mark_settings_dirty();
+                self.send_status_keep();
+            }
+            Action::SetStatusRetentionDays(days) => {
+                self.settings.status_retention_days = days.clamp(1, 365);
+                self.mark_settings_dirty();
+                self.send_status_keep();
             }
             Action::SetProxy(value) => {
                 let value = value.trim().to_owned();
@@ -29194,6 +29226,7 @@ mod name_tests {
             background: None,
             viewed: false,
             download_failed: false,
+            deleted_at: None,
         }];
         app.apply(Action::OpenStatusSender("1@s.whatsapp.net".into()), &ctx);
         let shown = || Action::MarkStatusViewed {
@@ -29247,6 +29280,7 @@ mod name_tests {
             background: None,
             viewed: true,
             download_failed: false,
+            deleted_at: None,
         }
     }
 
