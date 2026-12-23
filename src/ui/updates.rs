@@ -44,6 +44,16 @@ const PAD: f32 = 20.0;
 const GAP: f32 = 12.0;
 /// The height of the composer's row of controls under its card.
 const CONTROLS: f32 = 36.0;
+
+/// How tall the caption row is: one line of controls, plus a line for each
+/// line of caption he has typed, up to the same four the reply field keeps.
+const CAPTION_LINE: f32 = 18.0;
+const CAPTION_LINES: usize = 4;
+
+fn caption_row_height(app: &App) -> f32 {
+    let lines = app.status_caption.lines().count().clamp(1, CAPTION_LINES);
+    CONTROLS + (lines - 1) as f32 * CAPTION_LINE
+}
 /// A post's card's corners.
 const CARD_RADIUS: u8 = 10;
 
@@ -1511,7 +1521,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
     let posting = app.status_posting.is_some();
     let mut actions = Vec::new();
     body(&palette, ui, |ui| {
-        let card_height = (ui.available_height() - GAP - CONTROLS).max(0.0);
+        // A caption of more than one line needs a taller row, or the line he
+        // just started is cut off under it.
+        let controls = caption_row_height(app);
+        let card_height = (ui.available_height() - GAP - controls).max(0.0);
         let (card, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), card_height), Sense::hover());
         ui.ctx()
@@ -1523,7 +1536,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             let area = card.shrink(PAD);
             ui.put(area, widgets::file_image(ui, &path).max_size(area.size()));
             ui.allocate_ui_with_layout(
-                vec2(ui.available_width(), CONTROLS),
+                vec2(ui.available_width(), controls),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = GAP;
@@ -1560,8 +1573,27 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                                 repost: app.status_repost,
                             });
                         }
+                        // A caption can hold paragraphs: Shift+Enter starts a
+                        // new line, and Enter on its own posts, as the phone
+                        // does. The press is matched on its own modifiers, so a
+                        // shifted one is left to the field.
+                        let caption_id = egui::Id::unique("status-caption");
+                        let typing = ui.memory(|memory| memory.has_focus(caption_id));
+                        let post_by_key = typing
+                            && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
+                        if post_by_key {
+                            let caption = (!app.status_caption.trim().is_empty())
+                                .then(|| app.status_caption.trim().to_owned());
+                            actions.push(Action::PostStatusImage {
+                                path: path.clone(),
+                                caption,
+                                repost: app.status_repost,
+                            });
+                        }
                         ui.add(
-                            egui::TextEdit::singleline(&mut app.status_caption)
+                            egui::TextEdit::multiline(&mut app.status_caption)
+                                .id(caption_id)
+                                .desired_rows(1)
                                 .hint_text(gettext(locale, "Caption").as_ref())
                                 .desired_width(ui.available_width()),
                         );
