@@ -1063,6 +1063,25 @@ fn sections(app: &App) -> Vec<Section> {
     );
 
     let mut about_section = Section::new(translated(locale, "About"));
+    about_section.row(
+        translated(locale, "App name"),
+        translated(
+            locale,
+            "The name in the window title, the taskbar and the tray. Empty means Idkapp.",
+        ),
+        move |ui, app| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut app.settings.app_name)
+                    .font(theme::regular(13.0))
+                    .text_color(palette.text)
+                    .hint_text(crate::settings::DEFAULT_APP_NAME)
+                    .desired_width(220.0),
+            );
+            if response.changed() {
+                app.actions.push(Action::SettingsChanged);
+            }
+        },
+    );
     about_section.block(
         vec![
             "ZapFast".into(),

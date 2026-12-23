@@ -498,6 +498,10 @@ pub struct Settings {
     /// Whether a like that lands plays its short pop. On by default.
     #[serde(default = "sound_by_default")]
     pub like_sound: bool,
+    /// What the app calls itself in its window title, its tray item and About.
+    /// Empty or whitespace falls back to [`DEFAULT_APP_NAME`].
+    #[serde(default)]
+    pub app_name: String,
     pub theme: ThemeChoice,
     /// Whether a `"system"` theme is really Messages. The file says
     /// `"system"` for Messages, which releases before it read as Follow
@@ -778,6 +782,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             translate_notice_shown: false,
             like_sound: true,
+            app_name: String::new(),
             theme: ThemeChoice::System,
             messages_theme: false,
             font: FontChoice::System,
@@ -854,7 +859,22 @@ pub const BUILT_IN_GIPHY_KEY: Option<&str> = match option_env!("ZAPFAST_GIPHY_KE
     _ => option_env!("FASTSAPP_GIPHY_KEY"),
 };
 
+/// What the app calls itself when the setting names nothing.
+pub const DEFAULT_APP_NAME: &str = "Idkapp";
+
 impl Settings {
+    /// The name to show: his own when he typed one, the default otherwise. A
+    /// blank or whitespace name is not a name, so it falls back rather than
+    /// leaving an empty title bar.
+    pub fn app_name(&self) -> &str {
+        let name = self.app_name.trim();
+        if name.is_empty() {
+            DEFAULT_APP_NAME
+        } else {
+            name
+        }
+    }
+
     pub fn wallpaper_color_for(&self, dark: bool) -> WallpaperColor {
         if dark {
             self.dark_wallpaper_color

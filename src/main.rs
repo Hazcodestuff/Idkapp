@@ -339,11 +339,14 @@ fn run() -> eframe::Result<()> {
     }
     // The name and icon volume mixers show for every sound ZapFast plays or records; set before
     // anything opens or lists a device.
+    let settings = settings::Settings::load(&dirs.settings_file());
+    // What the app calls itself, from the settings: the window title, the tray
+    // and the mixer's name for its sounds.
+    let app_name = settings.app_name().to_owned();
     let _ = fastframe_audio::set_app_info(fastframe_audio::AppInfo {
-        name: "ZapFast".into(),
+        name: app_name.clone(),
         icon: Some("zapfast".into()),
     });
-    let settings = settings::Settings::load(&dirs.settings_file());
     zapfast::util::prepare_phone_formats();
     // The drawn title bar (Windows and Linux): GNOME's button layout and
     // icons, read once, and the choice every window is made with.
@@ -484,8 +487,8 @@ fn run() -> eframe::Result<()> {
             #[cfg(not(target_os = "linux"))]
             drop(activation);
             eframe::run_native(
-                "ZapFast",
-                native_options(demo_persistence.clone(), geometry, transparent),
+                &app_name,
+                native_options(demo_persistence.clone(), geometry, transparent, &app_name),
                 Box::new(move |cc| {
                     let mut app = lease.take(&cc.egui_ctx);
                     app.attach(&cc.egui_ctx);
@@ -656,11 +659,16 @@ fn native_options(
     demo_persistence: Option<std::path::PathBuf>,
     geometry: fastframe_shell::window::Geometry,
     transparent: bool,
+    app_name: &str,
 ) -> eframe::NativeOptions {
     let default_size = demo_size_arg().unwrap_or([1180.0, 780.0]);
     let demo = demo_persistence.is_some();
     let viewport = egui::ViewportBuilder::default()
-        .with_title(if demo { "ZapFast Demo" } else { "ZapFast" })
+        .with_title(if demo {
+            format!("{app_name} Demo")
+        } else {
+            app_name.to_owned()
+        })
         .with_app_id(if demo {
             "zapfast-demo".to_owned()
         } else {

@@ -508,6 +508,9 @@ pub struct UnreadRow {
 pub struct App {
     pub dirs: AppDirs,
     pub settings: Settings,
+    /// The name the window and the tray item were last given, so a keystroke in
+    /// the name field does not repeat the same title.
+    app_name_shown: String,
     /// Writes settings and the account roster on a thread of its own, so
     /// a save never stalls the window; flushed at exit and before a suspend.
     pub files: fastframe_file::Writer,
@@ -1438,20 +1441,21 @@ fn tray_action(event: fastframe_tray::Event, window_hidden: bool) -> Option<Acti
 /// "Lock ZapFast" is always in the menu, hidden without a password;
 /// `App::sync_tray` shows or hides it as the password is set or removed, and
 /// says the menu in the interface's language.
-fn tray_config(lockable: bool, locale: crate::i18n::Locale) -> fastframe_tray::Config {
+fn tray_config(lockable: bool, locale: crate::i18n::Locale, name: &str) -> fastframe_tray::Config {
     use crate::i18n::gettext;
     use fastframe_tray::MenuItem;
+    let named = |text: &str| gettext(locale, text).replace("{name}", name);
     fastframe_tray::Config {
         id: "zapfast",
-        title: "ZapFast".into(),
+        title: name.to_owned(),
         icon: crate::util::app_icon_rgba,
         template_icon: Some(crate::util::tray_template_rgba),
         // The icon changes with the unread count, which a host that has the
         // installed icon's name would draw instead.
         themed_icon: false,
         menu: vec![
-            MenuItem::action(TRAY_SHOW, gettext(locale, "Show or hide ZapFast")),
-            MenuItem::action(TRAY_LOCK, gettext(locale, "Lock ZapFast")).visible(lockable),
+            MenuItem::action(TRAY_SHOW, named("Show or hide {name}")),
+            MenuItem::action(TRAY_LOCK, named("Lock {name}")).visible(lockable),
             MenuItem::Separator,
             MenuItem::action(TRAY_QUIT, gettext(locale, "Quit")),
         ],
@@ -1690,6 +1694,7 @@ impl App {
         let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
         let tray_lockable = settings.app_lock_hash.is_some();
         let mut app = Self {
+            app_name_shown: settings.app_name().to_owned(),
             dirs,
             settings,
             locale,
@@ -2582,7 +2587,9 @@ impl App {
         }
         let waker = self.waker.clone();
         self.tray =
-            fastframe_tray::Tray::spawn(tray_config(self.tray_lockable, self.locale), move || {
+            fastframe_tray::Tray::spawn(
+                tray_config(self.tray_lockable, self.locale, self.settings.app_name()),
+                move || {
                 waker.wake()
             });
         self.tray_locale = self.locale;
@@ -8218,6 +8225,30 @@ impl App {
         self.settings_dirty = true;
     }
 
+    /// Settings changed: save them, and let the name the app calls itself
+    /// follow at once in the window title, the taskbar's label for the window
+    /// and the tray item's tooltip and menu.
+    fn settings_changed(&mut self, ctx: &egui::Context) {
+        self.mark_settings_dirty();
+        let name = self.settings.app_name().to_owned();
+        if name == self.app_name_shown {
+            return;
+        }
+        self.app_name_shown = name.clone();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(name.clone()));
+        if let Some(tray) = self.tray.as_mut() {
+            tray.set_tooltip(name.clone());
+            tray.set_label(
+                TRAY_SHOW,
+                crate::i18n::gettext(self.locale, "Show or hide {name}").replace("{name}", &name),
+            );
+            tray.set_label(
+                TRAY_LOCK,
+                crate::i18n::gettext(self.locale, "Lock {name}").replace("{name}", &name),
+            );
+        }
+    }
+
     /// Hands the status keeping settings to every account's worker, which
     /// decides what the archive drops and fetches a kept post's clip as it
     /// arrives.
@@ -11470,7 +11501,7 @@ impl App {
                 self.search_hits.clear();
                 self.mark_settings_dirty();
             }
-            Action::SettingsChanged => self.mark_settings_dirty(),
+            Action::SettingsChanged => self.settings_changed(ctx),
             Action::SetAccountPrivacy { kind, choice } => {
                 // The value lives on the phone: nothing is written without a
                 // connection and a snapshot to write against.
