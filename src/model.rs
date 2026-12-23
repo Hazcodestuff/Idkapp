@@ -1329,7 +1329,7 @@ pub struct MediaItem {
 
 /// One tile of the gallery: a picture, a clip or a sticker, with the chat it
 /// came from so a tap can open it there.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct GalleryHit {
     pub chat: ChatId,
     pub item: MediaItem,

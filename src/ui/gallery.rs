@@ -8,9 +8,9 @@
 use egui::{Rect, Sense, Vec2};
 
 use super::widgets;
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::i18n::gettext;
-use crate::model::GalleryHit;
+use crate::model::{Action, GalleryHit};
 use crate::theme::{self, Icon};
 
 /// The filters the gallery offers, in the order its chips show them: the
