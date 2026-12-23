@@ -1597,6 +1597,7 @@ pub async fn run(
                 worker.pump_read_sync();
                 worker.pump_favorite_chats();
                 worker.expire_status_likes();
+                worker.send_due_scheduled();
                 worker.pump_poll_votes();
                 worker.pump_poll_history();
                 worker.pump_prefetch();
