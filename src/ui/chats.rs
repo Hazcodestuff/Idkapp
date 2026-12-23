@@ -1584,6 +1584,25 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                 for hit in &hits {
                     ui.push_id(("hit", &hit.chat, &hit.id), |ui| hit_row(app, ui, hit));
                 }
+                // The scan keeps the newest matches: say so, rather than
+                // letting the older ones look absent.
+                if hits.len() >= crate::model::SEARCH_HITS {
+                    let line = crate::i18n::gettext(
+                        locale,
+                        "The newest {count} matches are shown. Add a word to narrow the search.",
+                    )
+                    .replace("{count}", &crate::model::SEARCH_HITS.to_string());
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: 14,
+                            right: 14,
+                            top: 4,
+                            bottom: 10,
+                        })
+                        .show(ui, |ui| {
+                            theme::text(ui, line, theme::regular(12.0), palette.secondary);
+                        });
+                }
             }
             if !contacts.is_empty() || offer_self {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Contacts"));

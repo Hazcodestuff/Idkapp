@@ -2347,6 +2347,11 @@ impl StatusUpdate {
 /// How long a status update stays in the feed, in seconds.
 pub const STATUS_LIFE_SECS: i64 = 24 * 60 * 60;
 
+/// How many matches one global search returns: the newest, so a common word
+/// in a long archive still answers quickly. The results say when the list was
+/// cut, rather than letting older matches look absent.
+pub const SEARCH_HITS: usize = 200;
+
 /// Which side of a call this account was on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallDirection {

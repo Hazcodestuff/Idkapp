@@ -12518,7 +12518,7 @@ impl Worker {
 
     /// Loads archived messages needed to scroll to a quote.
     fn search_messages(&mut self, query: String) {
-        match self.archive.search_messages(&query, 50) {
+        match self.archive.search_messages(&query, crate::model::SEARCH_HITS) {
             Ok(mut messages) => {
                 for message in &mut messages {
                     self.polish(message);
