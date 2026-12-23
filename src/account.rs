@@ -188,6 +188,15 @@ pub struct Account {
     /// its picks are for. While it is set, a picked emoji fills the reply
     /// field and a picked sticker goes to that poster.
     pub status_reply_picker: Option<ChatId>,
+    /// Messages waiting to go, soonest first, missed ones included.
+    pub scheduled: Vec<crate::model::ScheduledMessage>,
+    /// What the schedule dialog holds: the words, a typed clock time, and the
+    /// instant the quick choices or the typed time picked.
+    pub schedule_text: String,
+    pub schedule_clock: String,
+    pub schedule_at: Option<i64>,
+    /// The queued message the writer is changing, rather than adding one.
+    pub schedule_edit: Option<String>,
     /// The statuses liked from this window, so their hearts stay filled.
     pub status_likes: std::collections::HashSet<String>,
     /// A message shared to the status composer whose picture is still
@@ -362,6 +371,11 @@ impl Account {
             status_reply_media: None,
             status_reply_pick: false,
             status_reply_picker: None,
+            scheduled: Vec::new(),
+            schedule_text: String::new(),
+            schedule_clock: String::new(),
+            schedule_at: None,
+            schedule_edit: None,
             status_likes: std::collections::HashSet::new(),
             share_after_download: None,
             repost_after_download: None,

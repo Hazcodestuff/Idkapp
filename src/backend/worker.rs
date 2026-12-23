@@ -1493,6 +1493,8 @@ pub async fn run(
     // otherwise stay there forever, this folder having no other sweep.
     discard_attachment_staging(&worker.dirs.saved_sticker_dir());
     worker.start_bot().await;
+    worker.send_due_scheduled();
+    worker.emit_scheduled();
     let mut wa_events = wa_events;
     let mut tick = tokio::time::interval(link_watch::CHECK_INTERVAL);
     'commands: loop {
@@ -8598,6 +8600,18 @@ impl Worker {
                     eprintln!("draft not stored: {error}");
                 }
             }
+            Command::ScheduleMessage {
+                id,
+                chat,
+                text,
+                due_at,
+            } => self.schedule_message(id, chat, text, due_at),
+            Command::RescheduleMessage { id, text, due_at } => {
+                self.reschedule_message(&id, text, due_at);
+            }
+            Command::CancelScheduled { id } => self.cancel_scheduled(&id),
+            Command::SendScheduledNow { id } => self.send_scheduled_now(&id),
+            Command::ListScheduled => self.emit_scheduled(),
             Command::Composing { chat, composing } => {
                 let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
                     return;
@@ -11158,6 +11172,120 @@ impl Worker {
     }
 
     /// Dispatches composed text with its explicit quote target and restores it on refusal.
+    /// Puts a message the person wrote on the queue, and shows the list.
+    fn schedule_message(&mut self, id: String, chat: ChatId, text: String, due_at: i64) {
+        let message = crate::model::ScheduledMessage {
+            id,
+            chat,
+            text,
+            due_at,
+            missed: false,
+            held: false,
+        };
+        if let Err(error) = self.archive.schedule_message(&message) {
+            eprintln!("scheduled message not stored: {error}");
+        }
+        self.emit_scheduled();
+    }
+
+    /// Changes a queued message's words or time.
+    fn reschedule_message(&mut self, id: &str, text: String, due_at: i64) {
+        if let Err(error) = self.archive.reschedule(id, text.trim(), due_at) {
+            eprintln!("scheduled message not changed: {error}");
+        }
+        self.emit_scheduled();
+    }
+
+    /// Drops a queued message without sending it.
+    fn cancel_scheduled(&mut self, id: &str) {
+        if let Err(error) = self.archive.remove_scheduled(id) {
+            eprintln!("scheduled message not dropped: {error}");
+        }
+        self.emit_scheduled();
+    }
+
+    /// Sends a queued message now, because the person asked for it now.
+    fn send_scheduled_now(&mut self, id: &str) {
+        let waiting = match self.archive.scheduled() {
+            Ok(waiting) => waiting,
+            Err(error) => {
+                eprintln!("scheduled messages not read: {error}");
+                return;
+            }
+        };
+        let Some(message) = waiting.into_iter().find(|message| message.id == id) else {
+            return;
+        };
+        if let Err(error) = self.archive.remove_scheduled(&message.id) {
+            eprintln!("scheduled message not cleared: {error}");
+            return;
+        }
+        self.send_text(message.chat, message.text, None, Vec::new(), None);
+        self.emit_scheduled();
+    }
+
+    /// Sends everything whose time has come, and marks what missed its time
+    /// while the app was not running instead of sending it late: a message
+    /// written for last night should not land this morning.
+    fn send_due_scheduled(&mut self) {
+        let now = crate::util::now();
+        let due = match self.archive.scheduled_due(now) {
+            Ok(due) => due,
+            Err(error) => {
+                eprintln!("scheduled messages not read: {error}");
+                return;
+            }
+        };
+        if due.is_empty() {
+            return;
+        }
+        // A link that is down cannot carry the message. It stays on the list
+        // marked held, with its words, rather than landing in the chat as a
+        // failed bubble he would have to clean up.
+        if self.client.is_none() {
+            let mut held = false;
+            for message in due {
+                if !message.held {
+                    if let Err(error) = self.archive.mark_scheduled_held(&message.id) {
+                        eprintln!("scheduled message not held: {error}");
+                    }
+                    held = true;
+                }
+            }
+            if held {
+                self.emit_scheduled();
+            }
+            return;
+        }
+        let mut changed = false;
+        for message in due {
+            if now - message.due_at > crate::model::SCHEDULED_GRACE_SECS {
+                if let Err(error) = self.archive.mark_scheduled_missed(&message.id) {
+                    eprintln!("scheduled message not marked missed: {error}");
+                }
+                changed = true;
+                continue;
+            }
+            if let Err(error) = self.archive.remove_scheduled(&message.id) {
+                eprintln!("scheduled message not cleared: {error}");
+                continue;
+            }
+            self.send_text(message.chat, message.text, None, Vec::new(), None);
+            changed = true;
+        }
+        if changed {
+            self.emit_scheduled();
+        }
+    }
+
+    /// Tells the window what is waiting to go.
+    fn emit_scheduled(&self) {
+        match self.archive.scheduled() {
+            Ok(messages) => self.emit(Event::ScheduledMessages { messages }),
+            Err(error) => eprintln!("scheduled messages not read: {error}"),
+        }
+    }
+
     fn send_text(
         &mut self,
         chat: ChatId,

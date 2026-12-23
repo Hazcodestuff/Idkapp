@@ -3,6 +3,7 @@
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Stroke, pos2, vec2};
 
 use crate::app::App;
+use crate::i18n::gettext;
 use crate::model::{Action, Dialog};
 use crate::theme::{self, Icon};
 
@@ -68,6 +69,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .min((width - 48.0).max(1.0))
                 }
                 Dialog::CreatePoll(_) => 420.0,
+                Dialog::ScheduleMessage { .. } => 460.0,
+                Dialog::ScheduledMessages => 460.0,
                 Dialog::SendLocation(_) => 420.0,
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
@@ -85,6 +88,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
                 Dialog::CreatePoll(chat) => super::polls::create(app, ui, &chat),
+                Dialog::ScheduleMessage { chat } => schedule_message(app, ui, &chat),
+                Dialog::ScheduledMessages => scheduled_messages(app, ui),
                 Dialog::SendLocation(chat) => super::locations::send(app, ui, &chat),
                 Dialog::PollResults { chat, message } => {
                     super::polls::results(app, ui, &chat, &message)
@@ -948,6 +953,236 @@ fn forward_matches(title: &str, phone: Option<&str>, needle: &str) -> bool {
 /// list them outside the locked folder.
 pub(crate) fn forwardable(chat: &crate::model::Chat) -> bool {
     chat.can_send() && !chat.locked
+}
+
+/// Writes a message to send at a time the person picks. Only his own words,
+/// and nothing goes until he presses Schedule.
+fn schedule_message(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let heading = if app.schedule_edit.is_some() {
+        gettext(locale, "Change a scheduled message").into_owned()
+    } else {
+        gettext(locale, "Schedule a message").into_owned()
+    };
+    title(ui, app, &heading);
+    let name = app
+        .chat(chat)
+        .map_or_else(|| chat.to_owned(), |chat| chat.name.clone());
+    theme::paragraph(
+        ui,
+        crate::i18n::gettext(
+            locale,
+            "This sends your own words to {name} at the time you pick. Nothing sends while the app is closed: a message that misses its time is kept as missed instead of going out late.",
+        )
+        .replace("{name}", &name),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    ui.add_space(6.0);
+    let field = Frame::new()
+        .fill(palette.surface)
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut app.schedule_text)
+                    .id(egui::Id::unique("schedule-text"))
+                    .hint_text(
+                        egui::RichText::new(crate::i18n::gettext(locale, "Your message"))
+                            .color(palette.dim)
+                            .font(theme::regular(16.0)),
+                    )
+                    .font(theme::regular(16.0))
+                    .text_color(palette.text)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .frame(egui::Frame::NONE),
+            )
+        });
+    theme::focus_outline(
+        ui,
+        field.inner.id,
+        field.response.rect,
+        f32::from(theme::RADIUS),
+    );
+    ui.add_space(8.0);
+    let now = crate::util::now();
+    // The times people actually pick, and a clock time for anything else.
+    ui.horizontal_wrapped(|ui| {
+        let hour_away = gettext(locale, "In an hour").into_owned();
+        if theme::pill_button(ui, &palette, &hour_away, false).clicked() {
+            app.schedule_at = Some(now + 3600);
+            app.schedule_clock.clear();
+        }
+        let tomorrow = gettext(locale, "Tomorrow at 9").into_owned();
+        if theme::pill_button(ui, &palette, &tomorrow, false).clicked() {
+            app.schedule_at = crate::util::tomorrow_at(9, 0);
+            app.schedule_clock.clear();
+        }
+    });
+    ui.add_space(6.0);
+    let clock = Frame::new()
+        .fill(palette.surface)
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut app.schedule_clock)
+                    .id(egui::Id::unique("schedule-clock"))
+                    .hint_text(
+                        egui::RichText::new(crate::i18n::gettext(locale, "Or a time, HH:MM"))
+                            .color(palette.dim)
+                            .font(theme::regular(16.0)),
+                    )
+                    .font(theme::regular(16.0))
+                    .text_color(palette.text)
+                    .frame(egui::Frame::NONE)
+                    .desired_width(f32::INFINITY),
+            )
+        });
+    theme::focus_outline(
+        ui,
+        clock.inner.id,
+        clock.response.rect,
+        f32::from(theme::RADIUS),
+    );
+    if clock.inner.changed() {
+        app.schedule_at = crate::util::parse_local_time(&app.schedule_clock);
+    }
+    ui.add_space(6.0);
+    let ahead = app.schedule_at.filter(|at| *at > now);
+    match ahead {
+        Some(at) => theme::paragraph(
+            ui,
+            gettext(locale, "Sends {when}")
+                .replace("{when}", &crate::util::moment_stamp(locale, at)),
+            theme::regular(13.0),
+            palette.accent,
+        ),
+        None => theme::paragraph(
+            ui,
+            gettext(locale, "Pick a time"),
+            theme::regular(13.0),
+            palette.dim,
+        ),
+    }
+    let ready = !app.schedule_text.trim().is_empty() && ahead.is_some();
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let schedule = if app.schedule_edit.is_some() {
+                gettext(locale, "Save").into_owned()
+            } else {
+                gettext(locale, "Schedule").into_owned()
+            };
+            if theme::pill_button(ui, &palette, &schedule, true).clicked() && ready {
+                app.actions.push(Action::ScheduleMessage {
+                    chat: chat.to_owned(),
+                    text: app.schedule_text.clone(),
+                    due_at: ahead.unwrap_or(now),
+                });
+            }
+            let cancel = gettext(locale, "Cancel");
+            if theme::pill_button(ui, &palette, &cancel, false).clicked() {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+}
+
+/// The messages waiting to go: when each will, and the two things he can do
+/// with one. A missed message says so and stays until he sends or drops it.
+fn scheduled_messages(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    title(ui, app, &crate::i18n::gettext(locale, "Scheduled messages"));
+    if app.scheduled.is_empty() {
+        theme::paragraph(
+            ui,
+            gettext(locale, "Nothing is waiting to go."),
+            theme::regular(13.0),
+            palette.secondary,
+        );
+        cancel_row(app, ui);
+        return;
+    }
+    for message in app.scheduled.clone() {
+        let name = app
+            .chat(&message.chat)
+            .map_or_else(|| message.chat.clone(), |chat| chat.name.clone());
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                theme::text(ui, name.as_str(), theme::bold(14.0), palette.text);
+                theme::text(
+                    ui,
+                    message.text.as_str(),
+                    theme::regular(13.0),
+                    palette.secondary,
+                );
+                let when = crate::util::moment_stamp(locale, message.due_at);
+                if message.missed {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Missed its time: {when}").replace("{when}", &when),
+                        theme::regular(12.0),
+                        palette.danger,
+                    );
+                } else if message.held {
+                    theme::text(
+                        ui,
+                        gettext(
+                            locale,
+                            "Not sent: the link was down when its time came. Send it now?",
+                        ),
+                        theme::regular(12.0),
+                        palette.danger,
+                    );
+                } else {
+                    theme::text(ui, when.as_str(), theme::regular(12.0), palette.dim);
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let send_now = gettext(locale, "Send now");
+                if theme::pill_button(ui, &palette, &send_now, false).clicked() {
+                    app.actions.push(Action::SendScheduledNow {
+                        id: message.id.clone(),
+                    });
+                }
+                let change = gettext(locale, "Change");
+                if theme::icon_button(
+                    ui,
+                    Icon::Pencil,
+                    16.0,
+                    palette.secondary,
+                    palette.text,
+                    &change,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::EditScheduled {
+                        id: message.id.clone(),
+                    });
+                }
+                let drop = gettext(locale, "Delete");
+                if theme::icon_button(
+                    ui,
+                    Icon::Trash,
+                    16.0,
+                    palette.secondary,
+                    palette.text,
+                    &drop,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::CancelScheduled {
+                        id: message.id.clone(),
+                    });
+                }
+            });
+        });
+        ui.add_space(8.0);
+    }
+    cancel_row(app, ui);
 }
 
 fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {

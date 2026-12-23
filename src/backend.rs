@@ -280,6 +280,25 @@ pub enum Command {
         request: u64,
         result: Result<Option<(PathBuf, crate::archive::chat_export::Counts)>, String>,
     },
+    /// Queues a message the person wrote for a later time.
+    ScheduleMessage {
+        id: String,
+        chat: ChatId,
+        text: String,
+        due_at: i64,
+    },
+    /// Changes a queued message's words or time.
+    RescheduleMessage {
+        id: String,
+        text: String,
+        due_at: i64,
+    },
+    /// Drops a queued message without sending it.
+    CancelScheduled { id: String },
+    /// Sends a queued message now instead of at its time.
+    SendScheduledNow { id: String },
+    /// Asks for what is waiting to go.
+    ListScheduled,
     /// Stores the open chat's unsent text, so it survives a restart.
     SaveDraft {
         chat: ChatId,
@@ -1249,6 +1268,10 @@ pub enum Command {
         chat: ChatId,
         paths: Vec<PathBuf>,
         documents: bool,
+    },
+    /// What is waiting to go, after a change to the queue.
+    ScheduledMessages {
+        messages: Vec<crate::model::ScheduledMessage>,
     },
     /// Internal uploaded attachment ready for archiving and sending.
     Outbound {

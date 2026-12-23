@@ -4965,6 +4965,32 @@ impl App {
                     self.maybe_notify(&chat, &message);
                 }
             }
+            Event::ScheduledMessages { messages } => {
+                // A message whose time passed while the app was not running
+                // stays on the list and is said once, rather than going out
+                // hours late.
+                let newly = messages
+                    .iter()
+                    .filter(|message| message.missed)
+                    .filter(|message| {
+                        !self
+                            .scheduled
+                            .iter()
+                            .any(|known| known.id == message.id && known.missed)
+                    })
+                    .count() as u32;
+                if newly > 0 {
+                    let line = crate::i18n::ngettext(
+                        self.locale,
+                        "{} scheduled message missed its time",
+                        "{} scheduled messages missed their time",
+                        newly,
+                    )
+                    .replace("{}", &newly.to_string());
+                    self.toast(line);
+                }
+                self.scheduled = messages;
+            }
             Event::Picked {
                 chat,
                 paths,
@@ -8795,6 +8821,77 @@ impl App {
                     }
                 }
             }
+            Action::ScheduleMessage {
+                chat,
+                text,
+                due_at,
+            } => {
+                // Only his own words, and only for a time still ahead: a
+                // message that would go at once is one he can just send.
+                let text = text.trim().to_owned();
+                if !text.is_empty() && due_at > crate::util::now() {
+                    match self.schedule_edit.take() {
+                        Some(id) => {
+                            // Changing a queued message keeps its own id, so
+                            // it stays one entry on the list.
+                            self.backend.send(Command::RescheduleMessage {
+                                id,
+                                text,
+                                due_at,
+                            });
+                        }
+                        None => {
+                            let id = format!(
+                                "sched-{}",
+                                std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|elapsed| elapsed.as_nanos())
+                                    .unwrap_or_default()
+                            );
+                            self.backend.send(Command::ScheduleMessage {
+                                id,
+                                chat,
+                                text,
+                                due_at,
+                            });
+                        }
+                    }
+                    self.dialog = None;
+                    self.schedule_text.clear();
+                    self.schedule_clock.clear();
+                    self.schedule_at = None;
+                    let when = crate::util::moment_stamp(self.locale, due_at);
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "Scheduled for {when}")
+                            .replace("{when}", &when),
+                    );
+                }
+            }
+            Action::EditScheduled { id } => {
+                let Some(message) = self
+                    .scheduled
+                    .iter()
+                    .find(|message| message.id == id)
+                    .cloned()
+                else {
+                    return;
+                };
+                self.schedule_text = message.text;
+                self.schedule_clock.clear();
+                self.schedule_at = Some(message.due_at);
+                self.schedule_edit = Some(message.id);
+                self.dialog = Some(Dialog::ScheduleMessage { chat: message.chat });
+            }
+            Action::CancelScheduled { id } => {
+                self.backend.send(Command::CancelScheduled { id });
+            }
+            Action::SendScheduledNow { id } => {
+                self.backend.send(Command::SendScheduledNow { id });
+            }
+            Action::OpenScheduled => {
+                self.dialog = Some(Dialog::ScheduledMessages);
+                self.backend.send(Command::ListScheduled);
+            }
             Action::AttachToStatus { sender } => {
                 // The reply bar's paperclip picks a picture to send with the
                 // reply; pressing it again with one already picked drops it.
@@ -10558,6 +10655,12 @@ impl App {
                 if dialog == Dialog::NewChat {
                     self.new_chat_search.clear();
                     self.new_group = None;
+                }
+                if matches!(dialog, Dialog::ScheduleMessage { .. }) {
+                    self.schedule_text.clear();
+                    self.schedule_clock.clear();
+                    self.schedule_at = None;
+                    self.schedule_edit = None;
                 }
                 if let Dialog::AddGroupMembers(chat) = &dialog {
                     let Some(existing) = self

@@ -140,6 +140,7 @@ fn zoned(unix_seconds: i64) -> Option<ZonedDateTime> {
     Some(timestamp.to_zoned_datetime(zone()))
 }
 
+
 /// The commit this build was made from, as its first seven characters, when
 /// the build named it. The Windows workflow passes the pushed commit, so a
 /// window can say which build it is.
@@ -150,6 +151,38 @@ pub fn build_stamp() -> &'static str {
         None => "dev",
     }
 }
+
+/// The instant the next local `hour`:`minute` falls on: today when it has not
+/// passed yet, tomorrow otherwise. A clock change moves a chosen time by an
+/// hour on the two days a year one happens; a message is never sent early.
+pub fn next_local_time(hour: i64, minute: i64) -> Option<i64> {
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+        return None;
+    }
+    let (start, end) = day_bounds(today())?;
+    let offset = hour * 3600 + minute * 60;
+    let today_at = start + offset;
+    Some(if today_at > now() { today_at } else { end + offset })
+}
+
+/// The instant of `hour`:`minute` tomorrow, local.
+pub fn tomorrow_at(hour: i64, minute: i64) -> Option<i64> {
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+        return None;
+    }
+    let (_, end) = day_bounds(today())?;
+    Some(end + hour * 3600 + minute * 60)
+}
+
+/// Parses a clock time the person typed, `HH:MM`, into the next instant the
+/// clock reads it.
+pub fn parse_local_time(text: &str) -> Option<i64> {
+    let (hour, minute) = text.trim().split_once(':')?;
+    let hour: i64 = hour.trim().parse().ok()?;
+    let minute: i64 = minute.trim().parse().ok()?;
+    next_local_time(hour, minute)
+}
+
 /// Today's local date.
 pub fn today() -> Date {
     #[cfg(test)]

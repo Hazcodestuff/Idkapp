@@ -2459,6 +2459,22 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
                     app.actions
                         .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
                 }
+                // A message to send later, and the ones already waiting.
+                let schedule = crate::i18n::gettext(app.locale, "Schedule a message…");
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Clock), &schedule) {
+                    app.actions.push(Action::ShowDialog(Dialog::ScheduleMessage {
+                        chat: chat.id.clone(),
+                    }));
+                }
+                let waiting = if app.scheduled.is_empty() {
+                    crate::i18n::gettext(app.locale, "Scheduled messages").into_owned()
+                } else {
+                    crate::i18n::gettext(app.locale, "Scheduled messages ({count})")
+                        .replace("{count}", &app.scheduled.len().to_string())
+                };
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Timer), &waiting) {
+                    app.actions.push(Action::OpenScheduled);
+                }
             });
     }
     if draw_open != app.composer_tools_open {

@@ -2797,8 +2797,33 @@ pub struct InfoPanel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+/// A message the person wrote and asked to send later. Until it goes out it
+/// is the only copy of the words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScheduledMessage {
+    pub id: String,
+    pub chat: ChatId,
+    pub text: String,
+    /// When it should go, in Unix seconds.
+    pub due_at: i64,
+    /// Its time passed while the app was not running. It stays on the list,
+    /// unsent, until the person sends it or drops it.
+    pub missed: bool,
+    /// Its time came while the link was down. Nothing is dropped into a chat
+    /// that could not carry it: it waits on the list for him to send it.
+    pub held: bool,
+}
+
+/// How late a scheduled message may go and still count as on time: a few
+/// minutes of startup is fine, an hour is not.
+pub const SCHEDULED_GRACE_SECS: i64 = 5 * 60;
+
 pub enum Dialog {
     Shortcuts,
+    /// Writes a message to send at a time the person picks.
+    ScheduleMessage { chat: ChatId },
+    /// The messages waiting to go, with the time each one will.
+    ScheduledMessages,
     About,
     ConfirmUnlink,
     ConfirmRemoveAccount(AccountId),
@@ -3134,6 +3159,21 @@ pub enum Action {
     AttachToStatus {
         sender: ChatId,
     },
+    /// Puts a message the person wrote on the queue for the time he picked.
+    ScheduleMessage {
+        chat: ChatId,
+        text: String,
+        due_at: i64,
+    },
+    /// Opens the writer on a queued message, so its words or time can change.
+    EditScheduled { id: String },
+    /// Sends a queued message now instead of waiting for its time.
+    SendScheduledNow { id: String },
+    /// Drops a queued message.
+    CancelScheduled { id: String },
+    /// Opens the list of messages waiting to go, and asks for the current
+    /// one so a message that missed its time while the app was closed shows.
+    OpenScheduled,
     /// Likes one status the person tapped the heart on. Nothing likes a post
     /// on its own.
     LikeStatus {
