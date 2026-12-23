@@ -421,6 +421,10 @@ pub struct Settings {
     /// [`SETTINGS_VERSION`] when written; missing, and so 0, in older files.
     #[serde(default)]
     pub version: u32,
+    /// Whether he has been told, once, that a translation sends the
+    /// message's text to Google.
+    #[serde(default)]
+    pub translate_notice_shown: bool,
     pub theme: ThemeChoice,
     /// Whether a `"system"` theme is really Messages. The file says
     /// `"system"` for Messages, which releases before it read as Follow
@@ -696,6 +700,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: SETTINGS_VERSION,
+            translate_notice_shown: false,
             theme: ThemeChoice::System,
             messages_theme: false,
             font: FontChoice::System,

@@ -8831,6 +8831,16 @@ impl App {
                 // Asked once: the answer stays against the message, so a
                 // second tap shows it again instead of translating again.
                 if !self.translations.contains_key(&message) {
+                    // Said once, the first time he asks, so what leaves the
+                    // device is not buried in an old conversation about it.
+                    if !self.settings.translate_notice_shown {
+                        self.settings.translate_notice_shown = true;
+                        self.mark_settings_dirty();
+                        self.toast(crate::i18n::gettext(
+                            self.locale,
+                            "The message's text goes to Google to be translated",
+                        ));
+                    }
                     self.translations
                         .insert(message.clone(), crate::model::Translation::Asked);
                     self.backend.send(Command::TranslateMessage {
