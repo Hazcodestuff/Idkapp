@@ -1590,6 +1590,7 @@ pub async fn run(
                 worker.resume_sticker_fetches();
                 worker.pump_read_sync();
                 worker.pump_favorite_chats();
+                worker.expire_status_likes();
                 worker.pump_poll_votes();
                 worker.pump_poll_history();
                 worker.pump_prefetch();
@@ -1956,8 +1957,9 @@ struct Worker {
     /// disappearing-timer changes, which are written only once accepted.
     awaiting_ack: HashMap<String, AwaitingAck>,
     /// The stanza id of each status like still waiting for WhatsApp's answer,
-    /// and the status it likes. A like is never shown as taken before then.
-    status_like_acks: HashMap<String, String>,
+    /// the status it likes, and when it was sent. A like is never shown as
+    /// taken before that answer.
+    status_like_acks: HashMap<String, (String, i64)>,
     /// Per chat, resolved when the attachment queued last has gone out.
     send_turns: HashMap<ChatId, oneshot::Receiver<()>>,
     /// The group message whose "Message info" is open.
@@ -3189,7 +3191,13 @@ impl Worker {
     fn server_ack(&mut self, ack: &wa_events::ServerAck) {
         // A status like is answered by the ack of its own stanza, and only
         // that answer fills the heart.
-        if let Some(id) = self.status_like_acks.remove(&ack.id) {
+        if let Some((id, _)) = self.status_like_acks.remove(&ack.id) {
+            log::info!(
+                "status like ack: id={} class={:?} error={:?}",
+                ack.id,
+                ack.class,
+                ack.error
+            );
             match ack.error.as_deref() {
                 Some(error) => {
                     log::warn!("WhatsApp refused a status like ({error})");
@@ -8446,8 +8454,10 @@ impl Worker {
                 if session == self.account_session {
                     match sent {
                         Ok(stanza) => {
-                            // Sent is not landed: the heart waits for the ack.
-                            self.status_like_acks.insert(stanza, id);
+                            // Sent is not landed: the heart waits for the ack,
+                            // and its absence is reported.
+                            self.status_like_acks
+                                .insert(stanza, (id, crate::util::now()));
                         }
                         Err(error) => self.emit(Event::Error(error)),
                     }
