@@ -9,7 +9,7 @@ use egui::{Align, Color32, Frame, Key, Layout, Margin, Rect, RichText, Sense, Ve
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext};
-use crate::model::{Action, ChatId, Content, STATUS_LIFE_SECS, StatusUpdate};
+use crate::model::{Action, ChatId, Content, Dialog, STATUS_LIFE_SECS, StatusUpdate};
 use crate::theme::{self, Icon, Palette};
 use crate::ui::widgets;
 
@@ -415,15 +415,24 @@ pub(crate) fn header_rect_id() -> egui::Id {
 /// The pane's header, as tall as the chat header and laid out as it is: a
 /// picture when the pane shows a person's posts, the title with a line
 /// under it, and Close at the right. Returns whether Close was clicked.
+/// What the buttons in a header asked for.
+#[derive(Default)]
+struct HeaderButtons {
+    close: bool,
+    /// Deleting the shown post, offered only on our own.
+    delete: bool,
+}
+
 fn header(
     app: &mut App,
     ui: &mut egui::Ui,
     person: Option<(&str, &str)>,
     title: &str,
     subtitle: Option<&str>,
-) -> bool {
+    deletable: bool,
+) -> HeaderButtons {
     let palette = app.palette;
-    let mut close = false;
+    let mut buttons = HeaderButtons::default();
     let rect = Frame::new()
         .fill(palette.panel)
         .inner_margin(Margin::symmetric(14, 8))
@@ -434,7 +443,7 @@ fn header(
                 ui.add_space(room.left);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(room.right);
-                    close = theme::icon_button(
+                    buttons.close = theme::icon_button(
                         ui,
                         Icon::X,
                         18.0,
@@ -443,6 +452,18 @@ fn header(
                         gettext(app.locale, "Close").as_ref(),
                     )
                     .clicked();
+                    if deletable {
+                        ui.add_space(2.0);
+                        buttons.delete = theme::icon_button(
+                            ui,
+                            Icon::Trash,
+                            18.0,
+                            palette.secondary,
+                            palette.text,
+                            gettext(app.locale, "Delete status").as_ref(),
+                        )
+                        .clicked();
+                    }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         if let Some((name, id)) = person {
                             let picture = app.avatar(id);
@@ -502,7 +523,7 @@ fn header(
             palette.outline,
         );
     }
-    close
+    buttons
 }
 
 /// The pane's body under its header, with [`PAD`] on every side.
@@ -552,14 +573,21 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
     }
     let stamp = crate::util::chat_stamp(locale, status.timestamp);
     let title = group.title(locale);
-    if header(
+    let buttons = header(
         app,
         ui,
         Some((&group.name, &group.sender)),
         &title,
         Some(&stamp),
-    ) {
+        status.from_me,
+    );
+    if buttons.close {
         app.actions.push(Action::CloseStatusViewer);
+    }
+    if buttons.delete {
+        app.actions.push(Action::ShowDialog(Dialog::ConfirmDeleteStatus(
+            status.id.clone(),
+        )));
     }
     let mut actions = Vec::new();
     body(&palette, ui, |ui| {
@@ -1075,7 +1103,16 @@ fn progress(ui: &mut egui::Ui, palette: &Palette, count: usize, index: usize) {
 fn composer(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    if header(app, ui, None, gettext(locale, "New status").as_ref(), None) {
+    if header(
+        app,
+        ui,
+        None,
+        gettext(locale, "New status").as_ref(),
+        None,
+        false,
+    )
+    .close
+    {
         app.actions.push(Action::ComposeStatus);
     }
     let posting = app.status_posting.is_some();
