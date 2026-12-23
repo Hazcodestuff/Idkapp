@@ -899,12 +899,13 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                     }
                     // A reply can hold paragraphs: Shift+Enter starts a new
                     // line, and Enter on its own sends, as the phone does.
+                    // `consume_key(NONE, Enter)` also takes Shift+Enter, so
+                    // the press is matched on its own modifiers: a shifted
+                    // one is left to the field, which starts the line.
                     let reply_id = egui::Id::unique("status-reply");
                     let typing = ui.memory(|memory| memory.has_focus(reply_id));
                     let sent_by_key = typing
-                        && ui.input_mut(|input| {
-                            input.consume_key(egui::Modifiers::NONE, Key::Enter)
-                        });
+                        && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
                     if sent_by_key {
                         go = true;
                     }
@@ -935,8 +936,8 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
     );
     // The field keeps Enter for itself, so the send is read from the key
     // press that took the focus away.
-    let entered =
-        field.inner.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+    let entered = field.inner.lost_focus()
+        && ui.input(|input| input.key_pressed(Key::Enter) && !input.modifiers.shift);
     if go || entered {
         app.actions.push(Action::ReplyToStatus {
             id: status.id.clone(),
