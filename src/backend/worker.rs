@@ -6254,6 +6254,25 @@ impl Worker {
             self.ensure_chat(&chat, push_name.as_deref());
             let _ = self.archive.set_ephemeral(&chat, expiration, 0);
         }
+        // A group member's tag rides on their own messages, in the message's
+        // context, so remembering it keeps the pill beside their name matching
+        // the phone without asking the group for its metadata.
+        if !from_me
+            && let Some(tag) = context_of(base)
+                .and_then(|context| context.member_label.as_option())
+                .map(|label| label.label.trim().to_owned())
+            && !tag.is_empty()
+            && self
+                .archive
+                .set_member_label(&chat, &sender, &tag, info.timestamp.as_millis() as i64)
+                .is_ok()
+        {
+            self.emit(Event::MemberLabel {
+                chat: chat.clone(),
+                member: sender.clone(),
+                label: tag,
+            });
+        }
 
         if let Some(protocol) = base.protocol_message.as_option() {
             use wa::message::protocol_message::Type;
@@ -8732,6 +8751,7 @@ impl Worker {
                 self.chat_export_finished(request, result)
             }
             Command::LoadPins(chat) => self.emit_pins(&chat),
+            Command::LoadMemberLabels(chat) => self.emit_member_labels(&chat),
             Command::FetchOlder { chat, explicit } => {
                 let _ = self.fetch_older(chat, explicit, false);
             }
@@ -14290,6 +14310,17 @@ impl Worker {
     }
 
     /// Hands one chat's active pins to the interface.
+    /// Sends the member tags this chat has shown so far.
+    fn emit_member_labels(&self, chat: &str) {
+        match self.archive.member_labels(chat) {
+            Ok(labels) => self.emit(Event::MemberLabels {
+                chat: chat.to_owned(),
+                labels,
+            }),
+            Err(error) => self.emit(Event::Error(error.to_string())),
+        }
+    }
+
     fn emit_pins(&self, chat: &str) {
         match self.archive.chat_pins(chat, crate::util::now()) {
             Ok(items) => self.emit(Event::Pins {

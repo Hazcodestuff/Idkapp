@@ -23,6 +23,7 @@ pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key}
 mod favorites;
 pub use favorites::Favorite;
 mod labels;
+mod member_labels;
 pub use labels::{DEFAULT_COLOR, LABEL_LIMIT, NAME_LIMIT};
 mod pins;
 pub use pins::{Pinned, Pinner};
@@ -744,6 +745,7 @@ impl Archive {
         register_search_key(&connection)?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
+        connection.execute_batch(member_labels::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
         connection.execute_batch(drafts::SCHEMA)?;
         connection.execute_batch(stickers::SCHEMA)?;

@@ -334,6 +334,8 @@ pub enum Command {
     },
     /// Asks for one chat's active pins, for the line under its header.
     LoadPins(ChatId),
+    /// Asks for the member tags seen in one chat, for the pills beside names.
+    LoadMemberLabels(ChatId),
     /// Requests messages before the archive's earliest message. `explicit`
     /// marks a request the reader made by scrolling to the top: only those
     /// report a phone that did not answer, since automatic requests (short
@@ -1562,6 +1564,17 @@ pub enum Event {
     Pins {
         chat: ChatId,
         items: Vec<crate::archive::Pinned>,
+    },
+    /// The member tags seen in one chat, as (member, tag) pairs.
+    MemberLabels {
+        chat: ChatId,
+        labels: Vec<(String, String)>,
+    },
+    /// A member's tag, as carried by one of their messages.
+    MemberLabel {
+        chat: ChatId,
+        member: String,
+        label: String,
     },
     /// A pin the server accepted, or refused, for one message.
     PinChanged {

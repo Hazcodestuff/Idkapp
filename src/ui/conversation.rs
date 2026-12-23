@@ -2885,6 +2885,8 @@ struct View<'a> {
     starred: Option<&'a HashSet<String>>,
     /// Ids of this chat's pinned messages, for the menu and the bubble mark.
     pins: Option<&'a HashSet<String>>,
+    /// Member tags seen in this chat, by member, for the pill beside a name.
+    member_labels: Option<&'a HashMap<String, String>>,
     /// Active pins of this chat, for the notices in the transcript.
     pin_notices: &'a [crate::archive::Pinned],
     reaction: Option<&'a str>,
@@ -3371,6 +3373,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
             .map(|(_, message)| message.as_str()),
         starred: app.stars.get(&chat.id),
         pins: app.pins.get(&chat.id),
+        member_labels: app.member_labels.get(&chat.id),
         pin_notices: app
             .chat_pins
             .get(&chat.id)
@@ -6170,6 +6173,24 @@ fn bubble_frame(
                             .rect_filled(pill, 6.0, palette.accent.gamma_multiply(0.14));
                         tag.paint(ui, pill.min + egui::vec2(6.0, 2.0), palette.accent);
                     }
+                    // The tag a member set for themselves, as the phone draws
+                    // it. Only members who have written since this app started
+                    // have one here.
+                    if let Some(tag) = view
+                        .member_labels
+                        .and_then(|labels| labels.get(&message.sender))
+                    {
+                        let color = palette.sender(crate::util::hue(tag));
+                        let label =
+                            widgets::line(ui, tag, theme::regular(11.0), color, 160.0, 1);
+                        let (pill, _) = ui.allocate_exact_size(
+                            label.size() + egui::vec2(12.0, 4.0),
+                            Sense::hover(),
+                        );
+                        ui.painter()
+                            .rect_filled(pill, 6.0, color.gamma_multiply(0.16));
+                        label.paint(ui, pill.min + egui::vec2(6.0, 2.0), color);
+                    }
                     response
                 })
                 .inner;
@@ -8089,6 +8110,7 @@ pub(crate) fn list_menu(
         motion_playing: None,
         starred: marks.starred.then_some(&stars),
         pins: app.pins.get(&message.chat),
+        member_labels: app.member_labels.get(&message.chat),
         pin_notices: &[],
     };
     context_menu(ui, &view, message, MenuOrigin::List, actions);
@@ -14976,6 +14998,7 @@ END:VCARD"
             motion_playing: None,
             starred: None,
             pins: None,
+            member_labels: None,
             pin_notices: &[],
         };
         check(&view);

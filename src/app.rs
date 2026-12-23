@@ -4772,6 +4772,21 @@ impl App {
                     self.chat_pins.insert(chat, items);
                 }
             }
+            Event::MemberLabels { chat, labels } => {
+                let known = self.member_labels.entry(chat).or_default();
+                known.clear();
+                known.extend(labels);
+            }
+            Event::MemberLabel {
+                chat,
+                member,
+                label,
+            } => {
+                self.member_labels
+                    .entry(chat)
+                    .or_default()
+                    .insert(member, label);
+            }
             Event::PinChanged {
                 chat,
                 message,
@@ -7179,6 +7194,8 @@ impl App {
                 before: None,
             });
             self.backend.send(Command::LoadPins(chat.to_owned()));
+            self.backend
+                .send(Command::LoadMemberLabels(chat.to_owned()));
         }
     }
 
@@ -7479,6 +7496,7 @@ impl App {
         // Read again on every open: a pin that expired while the chat was
         // closed leaves the line under the header.
         self.backend.send(Command::LoadPins(id.clone()));
+        self.backend.send(Command::LoadMemberLabels(id.clone()));
         if self
             .conversations
             .get(&id)
