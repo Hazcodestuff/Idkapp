@@ -436,14 +436,14 @@ fn row(
 }
 
 /// The ring around a poster's picture: its width, and its gap to the picture.
-const RING_WIDTH: f32 = 2.0;
-const RING_GAP: f32 = 2.0;
+pub(crate) const RING_WIDTH: f32 = 2.0;
+pub(crate) const RING_GAP: f32 = 2.0;
 
 /// Draws the ring around a poster's picture as one arc per post, starting at
 /// the top and going clockwise, with a gap between them. One post keeps the
 /// whole circle it always had.
-fn ring(
-    ui: &mut egui::Ui,
+pub(crate) fn ring(
+    ui: &egui::Ui,
     palette: &Palette,
     center: egui::Pos2,
     radius: f32,
@@ -479,6 +479,23 @@ fn ring(
         ui.painter()
             .add(egui::Shape::line(points, egui::Stroke::new(RING_WIDTH, colour)));
     }
+}
+
+/// What a chat's avatar ring shows: how many live posts its poster has, and
+/// whether any of them is unseen. None when they have no status at all, so a
+/// chat without one keeps a plain picture.
+pub(crate) fn ring_for(app: &App, chat: &str) -> Option<(usize, bool)> {
+    let keep = app.settings.keep_statuses;
+    let posts: Vec<&StatusUpdate> = app
+        .statuses
+        .iter()
+        .filter(|status| !status.from_me && status.sender == chat)
+        .filter(|status| keep || status.is_live(crate::util::now()))
+        .collect();
+    if posts.is_empty() {
+        return None;
+    }
+    Some((posts.len(), posts.iter().any(|status| !status.viewed)))
 }
 
 /// The pane beside the list: the viewer, the composer, or what Updates is.
