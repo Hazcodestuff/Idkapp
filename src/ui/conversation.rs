@@ -6117,12 +6117,39 @@ fn bubble_frame(
         ui.spacing_mut().item_spacing.y = 4.0;
         if show_sender && view.chat.is_group() {
             let name = (view.names_or)(&message.sender, message.sender_name.as_deref());
-            let response = widgets::rich_text(
-                ui,
-                &name,
-                theme::semibold(13.0),
-                palette.sender(crate::util::hue(&message.sender)),
-            );
+            // The label the phone puts under an admin's name, drawn beside it
+            // here. A group whose metadata has not said who its admins are
+            // shows nothing rather than a guess.
+            let admin = view.chat.is_group_admin(&message.sender);
+            let response = ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let response = widgets::rich_text(
+                        ui,
+                        &name,
+                        theme::semibold(13.0),
+                        palette.sender(crate::util::hue(&message.sender)),
+                    );
+                    if admin {
+                        let tag = widgets::line(
+                            ui,
+                            &crate::i18n::gettext(view.locale, "Group admin"),
+                            theme::regular(11.0),
+                            palette.accent,
+                            96.0,
+                            1,
+                        );
+                        let (pill, _) = ui.allocate_exact_size(
+                            tag.size() + egui::vec2(12.0, 4.0),
+                            Sense::hover(),
+                        );
+                        ui.painter()
+                            .rect_filled(pill, 6.0, palette.accent.gamma_multiply(0.14));
+                        tag.paint(ui, pill.min + egui::vec2(6.0, 2.0), palette.accent);
+                    }
+                    response
+                })
+                .inner;
             let response = ui
                 .interact(
                     response.rect,
