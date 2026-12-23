@@ -636,6 +636,8 @@ pub struct App {
     /// The verifier authenticated for this window session, never the code.
     chat_lock_session: Option<String>,
     pub chat_lock_entry: String,
+    /// The words being typed in the watch list, one per line.
+    pub watch_draft: String,
     pub chat_lock_confirm: String,
     pub chat_lock_error: bool,
     pub new_chat_search: String,
@@ -1598,6 +1600,9 @@ impl App {
             account
                 .backend
                 .send(Command::SetRecoverDeleted(app.settings.recover_deleted));
+            account
+                .backend
+                .send(Command::SetWatchWords(app.settings.watch_words.clone()));
         }
         let login_waker = waker.clone();
         app.login_item.read(move || login_waker.wake());
@@ -1751,6 +1756,7 @@ impl App {
             locked_folder: false,
             chat_lock_session: None,
             chat_lock_entry: String::new(),
+            watch_draft: String::new(),
             chat_lock_confirm: String::new(),
             chat_lock_error: false,
             new_chat_search: String::new(),
@@ -2281,6 +2287,9 @@ impl App {
         account
             .backend
             .send(Command::SetRecoverDeleted(self.settings.recover_deleted));
+        account
+            .backend
+            .send(Command::SetWatchWords(self.settings.watch_words.clone()));
         self.account_before_adding = Some(self.account().id.clone());
         self.park_composer();
         self.clear_account_ui();
@@ -4893,6 +4902,19 @@ impl App {
                     message,
                     versions,
                 });
+            }
+            Event::WatchHits(hits) => {
+                self.dialog = Some(Dialog::WatchWords { hits });
+            }
+            Event::WatchHit(hit) => {
+                let hit = *hit;
+                self.toast(
+                    crate::i18n::gettext(self.locale, "Watched word: {word}")
+                        .replace("{word}", &hit.word),
+                );
+                if let Some(Dialog::WatchWords { hits }) = &mut self.dialog {
+                    hits.insert(0, hit);
+                }
             }
             Event::MessageUpdated(message) => {
                 let message = *message;
@@ -9178,6 +9200,20 @@ impl App {
             }
             Action::ShowEditHistory { chat, message } => {
                 self.backend.send(Command::EditHistory { chat, id: message });
+            }
+            Action::OpenWatchList => {
+                self.watch_draft = self.settings.watch_words.join("\n");
+                self.backend.send(Command::WatchHits);
+            }
+            Action::SetWatchWords(words) => {
+                if self.settings.watch_words != words {
+                    self.settings.watch_words = words;
+                    self.mark_settings_dirty();
+                    let words = self.settings.watch_words.clone();
+                    for account in &self.accounts {
+                        account.backend.send(Command::SetWatchWords(words.clone()));
+                    }
+                }
             }
             Action::ReplyPrivately { chat, message } => {
                 if self.open_chat.as_deref() != Some(chat.as_str())

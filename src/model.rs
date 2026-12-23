@@ -659,6 +659,23 @@ pub struct Message {
     pub thumbnail: Option<Vec<u8>>,
 }
 
+/// One incoming message that said a watched word, for the moderation list.
+/// Read-only: nothing about it is sent, deleted or changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WatchHit {
+    pub chat: ChatId,
+    /// The message that said it.
+    pub message: String,
+    /// The watched word that matched, as the person wrote it.
+    pub word: String,
+    /// Who sent it, as the list shows them.
+    pub sender: Option<String>,
+    /// The start of what the message said.
+    pub preview: String,
+    /// Unix seconds the message arrived.
+    pub at: i64,
+}
+
 /// One version of a message that was edited afterwards, as the archive kept
 /// it: the text or caption it had before an edit replaced it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2865,6 +2882,9 @@ pub enum Dialog {
         message: String,
         versions: Vec<EditVersion>,
     },
+    /// The words to watch for, edited here, and what has matched, newest
+    /// first. Read-only: nothing in it is sent or changed.
+    WatchWords { hits: Vec<WatchHit> },
     /// Picks people to add to a group, with New group's check boxes.
     AddGroupMembers(ChatId),
     /// Confirms revoking a group's invite link for a new one.
@@ -3577,6 +3597,10 @@ pub enum Action {
         chat: ChatId,
         message: String,
     },
+    /// Opens the watch list: the words to watch for, and what has matched.
+    OpenWatchList,
+    /// Replaces the words watched for in incoming messages.
+    SetWatchWords(Vec<String>),
     CloseDialog,
     ToggleSidebar,
     SetChatFilter(ChatFilter),

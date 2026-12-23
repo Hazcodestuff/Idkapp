@@ -603,6 +603,25 @@ fn sections(app: &App) -> Vec<Section> {
         },
     );
     chats.row(
+        translated(locale, "Watch words"),
+        translated(
+            locale,
+            "Words to watch for in incoming messages. What matches is listed here with the message it came in, so a busy group can be kept an eye on without reading every message. Nothing is sent, deleted or changed.",
+        ),
+        move |ui, app| {
+            if theme::pill_button(
+                ui,
+                &app.palette,
+                &crate::i18n::gettext(locale, "Manage"),
+                false,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::OpenWatchList);
+            }
+        },
+    );
+    chats.row(
         translated(locale, "Locked chats code"),
         translated(
             locale,

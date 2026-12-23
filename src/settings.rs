@@ -522,6 +522,9 @@ pub struct Settings {
     /// Keep what a message said when it is deleted for everyone, and show it
     /// under the deleted line. Off unless the person turns it on.
     pub recover_deleted: bool,
+    /// Words to watch for in incoming messages. A match is listed under the
+    /// watch list; nothing is sent, deleted or changed.
+    pub watch_words: Vec<String>,
     /// Proxy for WhatsApp, media, and updates, such as
     /// `socks5h://127.0.0.1:9050`. Empty follows `ALL_PROXY` / `HTTPS_PROXY`.
     pub proxy: String,
@@ -730,6 +733,7 @@ impl Default for Settings {
             keep_statuses: false,
             status_retention_days: 7,
             recover_deleted: false,
+            watch_words: Vec::new(),
             proxy: String::new(),
             check_for_updates: true,
             download_updates_automatically: false,

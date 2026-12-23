@@ -467,6 +467,10 @@ pub enum Command {
         chat: ChatId,
         id: String,
     },
+    /// The words to watch for in incoming messages.
+    SetWatchWords(Vec<String>),
+    /// Reads what has matched the watched words, newest first.
+    WatchHits,
     /// Internal: WhatsApp accepted our revoke of `id`, so its cached `files`
     /// and original protobuf may go.
     RevokeAccepted {
@@ -1497,6 +1501,10 @@ pub enum Event {
         message: String,
         versions: Vec<crate::model::EditVersion>,
     },
+    /// An incoming message said one of the watched words.
+    WatchHit(Box<crate::model::WatchHit>),
+    /// What has matched the watched words, newest first.
+    WatchHits(Vec<crate::model::WatchHit>),
     ChatExportProgress {
         request: u64,
         counts: crate::archive::chat_export::Counts,

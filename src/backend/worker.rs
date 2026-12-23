@@ -1404,6 +1404,7 @@ pub async fn run(
         cleaned_download_folders: HashSet::new(),
         keep_chats_archived: true,
         recover_deleted: false,
+        watch_words: Vec::new(),
         status_keep: crate::settings::StatusKeep {
             keep: false,
             days: 7,
@@ -2029,6 +2030,8 @@ struct Worker {
     /// Whether a message deleted for everyone keeps what it said, for the
     /// fork's deleted-message recovery.
     recover_deleted: bool,
+    /// Words to watch for in incoming messages, for the moderation list.
+    watch_words: Vec<String>,
     /// The phone's own "Keep chats archived", inverted as WhatsApp sends it
     /// (`Some(true)`: a new message unarchives). It wins over Settings'.
     phone_unarchive_chats: Option<bool>,
@@ -2679,6 +2682,48 @@ impl Worker {
             message: id.to_owned(),
             versions,
         });
+    }
+
+    /// Notes an incoming message that says one of the person's watched words,
+    /// for the moderation list. Read-only: nothing is sent, deleted or
+    /// changed, and the message is left exactly as it arrived.
+    fn watch(&mut self, message: &crate::model::Message) {
+        if self.watch_words.is_empty() || message.from_me {
+            return;
+        }
+        let Some(text) = watched_text(&message.content) else {
+            return;
+        };
+        let lowered = text.to_lowercase();
+        let sender = message
+            .sender_name
+            .clone()
+            .or_else(|| self.name_for(&message.sender));
+        let words = self.watch_words.clone();
+        for word in words {
+            let needle = word.trim().to_lowercase();
+            if needle.is_empty() || !lowered.contains(&needle) {
+                continue;
+            }
+            let hit = crate::model::WatchHit {
+                chat: message.chat.clone(),
+                message: message.id.clone(),
+                word,
+                sender: sender.clone(),
+                preview: watch_preview(&text),
+                at: message.timestamp,
+            };
+            match self.archive.record_watch_hit(&hit) {
+                Ok(()) => self.emit(Event::WatchHit(Box::new(hit))),
+                Err(error) => log::warn!("could not store a watch hit: {error}"),
+            }
+        }
+    }
+
+    /// Hands the moderation list to the app: what has matched, newest first.
+    fn read_watch_hits(&mut self) {
+        let hits = self.archive.watch_hits(WATCH_HITS_LIMIT).unwrap_or_default();
+        self.emit(Event::WatchHits(hits));
     }
 
     /// [`confirmed_download`], and a file whose message was deleted or
@@ -6891,6 +6936,11 @@ impl Worker {
             log::warn!("could not store a message: {error}");
             return;
         }
+        // The person's watched words, on what just arrived. Read-only: it
+        // notes the match and leaves the message exactly as it came.
+        if is_new {
+            self.watch(&message);
+        }
         // Only a stored message can be moved to the server's time.
         if message.from_me && message.status == Delivery::Pending {
             self.awaiting_ack.insert(
@@ -8739,6 +8789,8 @@ impl Worker {
             Command::SetRecoverDeleted(recover) => self.recover_deleted = recover,
             Command::SetStatusKeep(keep) => self.status_keep = keep,
             Command::EditHistory { chat, id } => self.edit_history(&chat, &id),
+            Command::SetWatchWords(words) => self.watch_words = words,
+            Command::WatchHits => self.read_watch_hits(),
             Command::Resumed => self.resumed(),
             Command::SetChatSound { chat, sound } => {
                 let _ = self.archive.set_notification_sound(&chat, sound.as_ref());
@@ -14659,6 +14711,35 @@ impl BaseMessage for wa::Message {
         peel!(edited_message);
         current
     }
+}
+
+/// How many watched-word matches the list keeps in view.
+const WATCH_HITS_LIMIT: usize = 200;
+
+/// What a message says, for the watched words: its text or its caption.
+fn watched_text(content: &Content) -> Option<String> {
+    match content {
+        Content::Text { text, .. } => Some(text.clone()),
+        Content::Image {
+            caption: Some(caption),
+            ..
+        }
+        | Content::Video {
+            caption: Some(caption),
+            ..
+        }
+        | Content::Document {
+            caption: Some(caption),
+            ..
+        } => Some(caption.clone()),
+        _ => None,
+    }
+}
+
+/// The start of what a message said, as the moderation list shows it.
+fn watch_preview(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    flat.chars().take(120).collect()
 }
 
 fn classify(message: &wa::Message) -> Option<Content> {
@@ -22944,6 +23025,7 @@ mod receipt_tests {
             cleaned_download_folders: HashSet::new(),
             keep_chats_archived: true,
             recover_deleted: false,
+            watch_words: Vec::new(),
             status_keep: crate::settings::StatusKeep {
                 keep: false,
                 days: 7,

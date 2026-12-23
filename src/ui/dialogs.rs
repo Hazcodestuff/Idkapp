@@ -72,7 +72,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
                 | Dialog::MessageInfo { .. }
-                | Dialog::EditHistory { .. } => {
+                | Dialog::EditHistory { .. }
+                | Dialog::WatchWords { .. } => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
                 }
                 Dialog::Labels => 460.0,
@@ -143,6 +144,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     message,
                     versions,
                 } => super::edit_history::show(app, ui, &chat, &message, &versions),
+                Dialog::WatchWords { hits } => super::watch_words::show(app, ui, hits),
                 Dialog::AddGroupMembers(_) => {
                     if app.new_group.is_some() {
                         super::new_group::show(app, ui);

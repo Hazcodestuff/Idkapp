@@ -34,6 +34,7 @@ pub mod rail;
 pub mod settings;
 pub mod update;
 pub mod updates;
+pub mod watch_words;
 mod viewfinder;
 mod voice_bar;
 pub mod widgets;

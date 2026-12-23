@@ -264,6 +264,21 @@ CREATE TABLE IF NOT EXISTS message_edits (
 CREATE TRIGGER IF NOT EXISTS delete_message_edits AFTER DELETE ON messages BEGIN
     DELETE FROM message_edits WHERE chat = OLD.chat AND id = OLD.id;
 END;
+-- A watched word that matched an incoming message, for the moderation list.
+-- Read-only: nothing is sent, deleted or changed by a hit.
+CREATE TABLE IF NOT EXISTS watch_hits (
+    chat TEXT NOT NULL,
+    id TEXT NOT NULL,
+    word TEXT NOT NULL,
+    sender TEXT,
+    preview TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (chat, id, word)
+);
+CREATE INDEX IF NOT EXISTS watch_hits_by_time ON watch_hits (at);
+CREATE TRIGGER IF NOT EXISTS delete_watch_hits AFTER DELETE ON messages BEGIN
+    DELETE FROM watch_hits WHERE chat = OLD.chat AND id = OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS communities (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -3384,6 +3399,42 @@ impl Archive {
         Ok(edits)
     }
 
+    /// Notes a watched word that matched an incoming message. Read-only: the
+    /// hit is kept for the list, nothing is sent, deleted or changed.
+    pub fn record_watch_hit(&self, hit: &crate::model::WatchHit) -> Result<()> {
+        self.connection.execute(
+            "INSERT OR IGNORE INTO watch_hits (chat, id, word, sender, preview, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                hit.chat,
+                hit.message,
+                hit.word,
+                hit.sender,
+                hit.preview,
+                hit.at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// What matched the watched words, newest first.
+    pub fn watch_hits(&self, limit: usize) -> Result<Vec<crate::model::WatchHit>> {
+        let mut statement = self.connection.prepare(
+            "SELECT chat, id, word, sender, preview, at FROM watch_hits ORDER BY at DESC LIMIT ?1",
+        )?;
+        let rows = statement.query_map(params![limit as i64], |row| {
+            Ok(crate::model::WatchHit {
+                chat: row.get(0)?,
+                message: row.get(1)?,
+                word: row.get(2)?,
+                sender: row.get(3)?,
+                preview: row.get(4)?,
+                at: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
     /// Upserts a reaction, or removes it when the emoji is empty.
     pub fn set_reaction(
         &self,
@@ -3724,7 +3775,7 @@ impl Archive {
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM message_edits; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
+            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM message_edits; DELETE FROM watch_hits; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
         )
     }
 }
