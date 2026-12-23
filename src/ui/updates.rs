@@ -897,6 +897,57 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                             sender: status.sender.clone(),
                         });
                     }
+                    // A reply can carry a picture or a sticker too, through
+                    // the composer's own pickers: the paperclip picks a
+                    // picture, the smile opens emoji, GIFs and stickers.
+                    let picker_here = app.status_reply_picker.is_some();
+                    let smile = gettext(locale, "Emoji, GIFs, and stickers").into_owned();
+                    let smile_button = theme::icon_button(
+                        ui,
+                        Icon::Smile,
+                        18.0,
+                        if picker_here {
+                            palette.accent
+                        } else {
+                            palette.secondary
+                        },
+                        palette.text,
+                        smile.as_str(),
+                    );
+                    if smile_button.clicked() {
+                        app.picker_anchor = Some(smile_button.rect);
+                        app.status_reply_picker = Some(status.sender.clone());
+                        app.actions.push(Action::TogglePicker(PickerTab::Emoji));
+                    }
+                    // Tapping the paperclip with a picture already picked
+                    // drops it; the field then shows the reply's own hint.
+                    let attached = app.status_reply_media.is_some();
+                    let attach = gettext(locale, "Send a picture with this reply").into_owned();
+                    if theme::icon_button(
+                        ui,
+                        Icon::Paperclip,
+                        18.0,
+                        if attached {
+                            palette.accent
+                        } else {
+                            palette.secondary
+                        },
+                        palette.text,
+                        attach.as_str(),
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::AttachToStatus {
+                            sender: status.sender.clone(),
+                        });
+                    }
+                    // A picture picked for the reply shows as its name, so he
+                    // sees what will go with his words before sending it.
+                    let hint = app
+                        .status_reply_media
+                        .as_ref()
+                        .and_then(|path| path.file_name())
+                        .map_or_else(|| hint.clone(), |name| name.to_string_lossy().into_owned());
                     // A reply can hold paragraphs: Shift+Enter starts a new
                     // line, and Enter on its own sends, as the phone does.
                     // `consume_key(NONE, Enter)` also takes Shift+Enter, so
