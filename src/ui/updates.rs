@@ -712,7 +712,14 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
     body(&palette, ui, |ui| {
         progress(ui, &palette, group.statuses.len(), index);
         ui.add_space(GAP);
-        let room = if replyable { REPLY + GAP } else { 0.0 };
+        let room = if replyable {
+            // A reply can run to a few lines: each one needs its own room
+            // under the post.
+            let lines = app.status_reply.lines().count().clamp(1, REPLY_LINES);
+            REPLY + GAP + (lines.saturating_sub(1) as f32) * REPLY_LINE
+        } else {
+            0.0
+        };
         let size = vec2(
             ui.available_width(),
             (ui.available_height() - room).max(1.0),
@@ -814,6 +821,11 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
 /// The height the viewer keeps for the reply bar under a post.
 const REPLY: f32 = 40.0;
 
+/// The most lines the reply field grows to before it scrolls, and the room
+/// each line past the first takes under the post.
+const REPLY_LINES: usize = 4;
+const REPLY_LINE: f32 = 18.0;
+
 /// The field under a post that replies to its poster. A reply leaves only
 /// when the person writes it and sends it: Enter in the field, or the button.
 fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
@@ -885,9 +897,21 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                             sender: status.sender.clone(),
                         });
                     }
+                    // A reply can hold paragraphs: Shift+Enter starts a new
+                    // line, and Enter on its own sends, as the phone does.
+                    let reply_id = egui::Id::unique("status-reply");
+                    let typing = ui.memory(|memory| memory.has_focus(reply_id));
+                    let sent_by_key = typing
+                        && ui.input_mut(|input| {
+                            input.consume_key(egui::Modifiers::NONE, Key::Enter)
+                        });
+                    if sent_by_key {
+                        go = true;
+                    }
                     ui.add(
-                        egui::TextEdit::singleline(&mut app.status_reply)
-                            .id(egui::Id::unique("status-reply"))
+                        egui::TextEdit::multiline(&mut app.status_reply)
+                            .id(reply_id)
+                            .desired_rows(1)
                             .hint_text(
                                 egui::RichText::new(&hint)
                                     .color(palette.dim)
