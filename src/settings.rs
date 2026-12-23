@@ -36,13 +36,54 @@ pub enum ThemeChoice {
     /// macOS's greys, light or dark as the system is, with bubbles shaped as
     /// Messages draws them.
     Messages,
+    /// Translucent frosted dark glass using the platform backdrop.
+    Glass,
+    /// Translucent frosted light glass using the platform backdrop.
+    GlassLight,
+    /// Pure OLED black.
+    Midnight,
+    /// Cool Arctic slate-blue.
+    Nord,
+    /// Deep indigo night sky.
+    TokyoNight,
+    /// Warm pastel dark (Catppuccin Mocha).
+    Catppuccin,
+    /// Classic charcoal and violet.
+    Dracula,
+    /// Warm retro earthy dark.
+    Gruvbox,
+    /// Soft muted plum and rose.
+    RosePine,
+    /// Classic balanced teal-blue dark.
+    SolarizedDark,
+    /// Deep moss and pine green dark.
+    Forest,
+    /// Warm paper-like light theme.
+    Sepia,
 }
 
 impl ThemeChoice {
-    /// The choices Settings offers, on every platform. Messages shows the
-    /// desktop through its window where the platform can, and is opaque in
-    /// its own colours elsewhere (see [`crate::backdrop`]).
-    pub const ALL: &[ThemeChoice] = &[Self::System, Self::Light, Self::Dark, Self::Messages];
+    /// The choices Settings offers, on every platform. Messages, Glass, and
+    /// GlassLight show the desktop through the window where the platform can,
+    /// and stay opaque in their own colours elsewhere (see [`crate::backdrop`]).
+    pub const ALL: &[ThemeChoice] = &[
+        Self::System,
+        Self::Light,
+        Self::Dark,
+        Self::Messages,
+        Self::Glass,
+        Self::GlassLight,
+        Self::Midnight,
+        Self::Nord,
+        Self::TokyoNight,
+        Self::Catppuccin,
+        Self::Dracula,
+        Self::Gruvbox,
+        Self::RosePine,
+        Self::SolarizedDark,
+        Self::Forest,
+        Self::Sepia,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -50,6 +91,18 @@ impl ThemeChoice {
             Self::Light => "Light",
             Self::System => "Follow system",
             Self::Messages => "Messages",
+            Self::Glass => "Glass Dark",
+            Self::GlassLight => "Glass Light",
+            Self::Midnight => "Midnight OLED",
+            Self::Nord => "Nord",
+            Self::TokyoNight => "Tokyo Night",
+            Self::Catppuccin => "Catppuccin",
+            Self::Dracula => "Dracula",
+            Self::Gruvbox => "Gruvbox",
+            Self::RosePine => "Rosé Pine",
+            Self::SolarizedDark => "Solarized Dark",
+            Self::Forest => "Forest",
+            Self::Sepia => "Sepia",
         }
     }
 
@@ -61,6 +114,18 @@ impl ThemeChoice {
             Self::Light => crate::i18n::gettext(locale, "Light"),
             Self::System => crate::i18n::gettext(locale, "Follow system"),
             Self::Messages => "Messages".into(),
+            Self::Glass => crate::i18n::gettext(locale, "Glass Dark"),
+            Self::GlassLight => crate::i18n::gettext(locale, "Glass Light"),
+            Self::Midnight => crate::i18n::gettext(locale, "Midnight OLED"),
+            Self::Nord => crate::i18n::gettext(locale, "Nord"),
+            Self::TokyoNight => crate::i18n::gettext(locale, "Tokyo Night"),
+            Self::Catppuccin => crate::i18n::gettext(locale, "Catppuccin"),
+            Self::Dracula => crate::i18n::gettext(locale, "Dracula"),
+            Self::Gruvbox => crate::i18n::gettext(locale, "Gruvbox"),
+            Self::RosePine => crate::i18n::gettext(locale, "Rosé Pine"),
+            Self::SolarizedDark => crate::i18n::gettext(locale, "Solarized Dark"),
+            Self::Forest => crate::i18n::gettext(locale, "Forest"),
+            Self::Sepia => crate::i18n::gettext(locale, "Sepia"),
         }
     }
 }
@@ -448,6 +513,9 @@ pub struct Settings {
     pub custom_titlebar: bool,
     /// Interface language. `None` follows the operating system's locale.
     pub interface_language: Option<crate::i18n::Locale>,
+    /// Optional custom accent colour (RGB) applied live over the active theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<[u8; 3]>,
     /// Filename of the selected local JSON palette.
     pub custom_theme: Option<String>,
     #[serde(
@@ -715,6 +783,7 @@ impl Default for Settings {
             font: FontChoice::System,
             custom_titlebar: false,
             interface_language: None,
+            accent_color: None,
             custom_theme: None,
             custom_theme_cache: None,
             system_theme_cache: None,

@@ -240,8 +240,12 @@ fn pin_banner(app: &mut App, ui: &mut egui::Ui, chat: &Chat) {
         Vec2::splat(PIN_ICON),
     );
     theme::paint_icon(ui, Icon::Pin, icon, 14.0, palette.accent);
+    let list_btn_rect = Rect::from_center_size(
+        pos2(bar.right() - PIN_ROW_INSET - 30.0, bar.center().y),
+        vec2(60.0, bar.height() - 6.0),
+    );
     let text_left = icon_left + PIN_ICON + 8.0;
-    let text_width = (bar.right() - PIN_ROW_INSET - text_left).max(1.0);
+    let text_width = (list_btn_rect.left() - 8.0 - text_left).max(1.0);
     let label = widgets::line(
         ui,
         &crate::markup::plain(&app.resolve_mention_tokens(&row.text), &[]),
@@ -255,6 +259,15 @@ fn pin_banner(app: &mut App, ui: &mut egui::Ui, chat: &Chat) {
         pos2(text_left, bar.center().y - label.size().y / 2.0),
         palette.text,
     );
+    let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_btn_rect));
+    let all_label = format!("All ({})", rows.len());
+    let list_clicked =
+        theme::soft_button(&mut list_ui, &palette, None, &all_label, false).clicked();
+    if list_clicked {
+        app.actions.push(Action::ShowDialog(Dialog::PinnedMessages {
+            chat: chat.id.clone(),
+        }));
+    }
     theme::reveal_focus(&response);
     let described = crate::i18n::gettext(app.locale, "Pinned message {index} of {count}: {text}")
         .replace("{index}", &(shown + 1).to_string())
@@ -262,7 +275,7 @@ fn pin_banner(app: &mut App, ui: &mut egui::Ui, chat: &Chat) {
         .replace("{text}", &row.text);
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &described));
-    if response.clicked() {
+    if response.clicked() && !list_clicked {
         app.actions.push(Action::OpenMessage {
             chat: chat.id.clone(),
             message: row.id.clone(),
@@ -2462,9 +2475,10 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
                 // A message to send later, and the ones already waiting.
                 let schedule = crate::i18n::gettext(app.locale, "Schedule a message…");
                 if widgets::menu_item(ui, &app.palette, Some(Icon::Clock), &schedule) {
-                    app.actions.push(Action::ShowDialog(Dialog::ScheduleMessage {
-                        chat: chat.id.clone(),
-                    }));
+                    app.actions
+                        .push(Action::ShowDialog(Dialog::ScheduleMessage {
+                            chat: chat.id.clone(),
+                        }));
                 }
                 let waiting = if app.scheduled.is_empty() {
                     crate::i18n::gettext(app.locale, "Scheduled messages").into_owned()
@@ -2474,6 +2488,16 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
                 };
                 if widgets::menu_item(ui, &app.palette, Some(Icon::Timer), &waiting) {
                     app.actions.push(Action::OpenScheduled);
+                }
+                let dl_count: usize = app.download_progress.values().map(|m| m.len()).sum();
+                let downloads_label = if dl_count == 0 {
+                    crate::i18n::gettext(app.locale, "Downloads").into_owned()
+                } else {
+                    crate::i18n::gettext(app.locale, "Downloads ({count})")
+                        .replace("{count}", &dl_count.to_string())
+                };
+                if widgets::menu_item(ui, &app.palette, Some(Icon::Download), &downloads_label) {
+                    app.actions.push(Action::ShowDialog(Dialog::Downloads));
                 }
             });
     }
@@ -2840,6 +2864,8 @@ struct View<'a> {
     pins: Option<&'a HashSet<String>>,
     /// Active pins of this chat, for the notices in the transcript.
     pin_notices: &'a [crate::archive::Pinned],
+    /// On-demand English translations keyed by message id.
+    translations: &'a HashMap<String, crate::model::Translation>,
     reaction: Option<&'a str>,
     /// The reaction picker was opened from the message's context menu.
     reaction_menu: bool,
@@ -5772,7 +5798,10 @@ fn call_menu(
 /// Starts a reply when the response was double-clicked, as the menu's "Reply".
 fn reply_on_double_click(response: &egui::Response, message: &Message, actions: &mut Vec<Action>) {
     if response.double_clicked()
-        && !matches!(message.content, Content::Revoked { .. } | Content::Call { .. })
+        && !matches!(
+            message.content,
+            Content::Revoked { .. } | Content::Call { .. }
+        )
     {
         actions.push(Action::Reply(message.id.clone()));
     }
@@ -8013,6 +8042,7 @@ pub(crate) fn list_menu(
         starred: marks.starred.then_some(&stars),
         pins: app.pins.get(&message.chat),
         pin_notices: &[],
+        translations: &app.translations,
     };
     context_menu(ui, &view, message, MenuOrigin::List, actions);
 }
@@ -8256,6 +8286,9 @@ fn context_menu(
     // Only words can be translated: a sticker, a voice note, or a picture
     // with no caption offers nothing to translate.
     if let Some(text) = message.content.translatable()
+        && !view
+            .translations
+            .is_some_and(|translations| translations.contains_key(&message.id))
         && item(
             ui,
             Icon::Info,
@@ -8353,10 +8386,8 @@ fn context_menu(
             // Greyed with the reason, rather than missing: a feature he was
             // told about should not vanish without a word.
             StatusShare::VideoNotYet => {
-                let label = crate::i18n::gettext(
-                    view.locale,
-                    "Share to my status (not for videos yet)",
-                );
+                let label =
+                    crate::i18n::gettext(view.locale, "Share to my status (not for videos yet)");
                 let _ = widgets::menu_item_enabled(
                     ui,
                     &view.palette,
@@ -13073,10 +13104,8 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
                     }
                 }
                 Some((_, StatusShare::VideoNotYet)) => {
-                    let label = crate::i18n::gettext(
-                        locale,
-                        "Share to my status (not for videos yet)",
-                    );
+                    let label =
+                        crate::i18n::gettext(locale, "Share to my status (not for videos yet)");
                     let _ = ui.add_enabled_ui(false, |ui| {
                         theme::pill_button(ui, &palette, &label, false)
                     });
@@ -14895,6 +14924,7 @@ END:VCARD"
             starred: None,
             pins: None,
             pin_notices: &[],
+            translations: &app.translations,
         };
         check(&view);
     }

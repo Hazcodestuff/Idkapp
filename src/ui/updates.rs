@@ -1554,6 +1554,15 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = GAP;
+                        // A caption can hold paragraphs: Shift+Enter starts a
+                        // new line, and Enter on its own posts, as the phone
+                        // does. The press is matched on its own modifiers, so a
+                        // shifted one is left to the field.
+                        let caption_id = egui::Id::unique("status-caption");
+                        let typing = ui.memory(|memory| memory.has_focus(caption_id));
+                        let sent_by_key = !posting
+                            && typing
+                            && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
                         let post = ui.add_enabled_ui(!posting, |ui| {
                             theme::icon_button(
                                 ui,
@@ -1564,24 +1573,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                                 gettext(locale, "Post").as_ref(),
                             )
                         });
-                        if post.inner.clicked() {
-                            let caption = (!app.status_caption.trim().is_empty())
-                                .then(|| app.status_caption.trim().to_owned());
-                            actions.push(Action::PostStatusImage {
-                                path: path.clone(),
-                                caption,
-                                repost: app.status_repost,
-                            });
-                        }
-                        // A caption can hold paragraphs: Shift+Enter starts a
-                        // new line, and Enter on its own posts, as the phone
-                        // does. The press is matched on its own modifiers, so a
-                        // shifted one is left to the field.
-                        let caption_id = egui::Id::unique("status-caption");
-                        let typing = ui.memory(|memory| memory.has_focus(caption_id));
-                        let post_by_key = typing
-                            && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
-                        if post_by_key {
+                        if post.inner.clicked() || sent_by_key {
                             let caption = (!app.status_caption.trim().is_empty())
                                 .then(|| app.status_caption.trim().to_owned());
                             actions.push(Action::PostStatusImage {

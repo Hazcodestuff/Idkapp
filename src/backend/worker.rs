@@ -1469,6 +1469,7 @@ pub async fn run(
         awaiting_ack: HashMap::new(),
         status_like_acks: HashMap::new(),
         scheduled_sending: HashMap::new(),
+        scheduled_recovered: false,
         send_turns: HashMap::new(),
         receipts_watch: None,
         receipts_pruned: Instant::now(),
@@ -1968,6 +1969,10 @@ struct Worker {
     /// The message each scheduled send made, so its answer can clear the
     /// row it came from or put it back on the list.
     scheduled_sending: HashMap<String, String>,
+    /// Whether the rows an earlier run left in flight have been dealt with.
+    /// It happens once, before the first send, and never again: a send in
+    /// flight now must keep its row or it could go twice.
+    scheduled_recovered: bool,
     /// Per chat, resolved when the attachment queued last has gone out.
     send_turns: HashMap<ChatId, oneshot::Receiver<()>>,
     /// The group message whose "Message info" is open.
@@ -2700,18 +2705,16 @@ impl Worker {
             && let Ok(message) = wa::Message::decode_from_slice(&raw)
             && let Some(content) = classify(&message)
         {
-            versions.push(crate::model::EditVersion {
-                at: None,
-                content,
-            });
+            versions.push(crate::model::EditVersion { at: None, content });
         }
         if let Ok(kept) = self.archive.edits(chat, id) {
-            versions.extend(kept.into_iter().map(|(at, content)| {
-                crate::model::EditVersion {
-                    at: Some(at),
-                    content,
-                }
-            }));
+            versions.extend(
+                kept.into_iter()
+                    .map(|(at, content)| crate::model::EditVersion {
+                        at: Some(at),
+                        content,
+                    }),
+            );
         }
         // The same version can arrive twice, from the protobuf and from an
         // edit recorded before it, and the current text is not an earlier one.
@@ -2769,7 +2772,10 @@ impl Worker {
 
     /// Hands the moderation list to the app: what has matched, newest first.
     fn read_watch_hits(&mut self) {
-        let hits = self.archive.watch_hits(WATCH_HITS_LIMIT).unwrap_or_default();
+        let hits = self
+            .archive
+            .watch_hits(WATCH_HITS_LIMIT)
+            .unwrap_or_default();
         self.emit(Event::WatchHits(hits));
     }
 
@@ -8456,9 +8462,7 @@ impl Worker {
             } => self.mark_status_viewed(id, sender, receipts),
             Command::FetchStatusMedia { id } => self.fetch_status_media(id),
             Command::DeleteStatus { id } => self.delete_status(id),
-            Command::ReplyToStatus { id, sender, text } => {
-                self.reply_to_status(id, sender, text)
-            }
+            Command::ReplyToStatus { id, sender, text } => self.reply_to_status(id, sender, text),
             Command::TranslateMessage {
                 chat,
                 message,
@@ -8478,11 +8482,7 @@ impl Worker {
                     });
                 }
             }
-            Command::LikeStatus {
-                id,
-                sender,
-                liking,
-            } => self.like_status(id, sender, liking),
+            Command::LikeStatus { id, sender, liking } => self.like_status(id, sender, liking),
             Command::StatusLikeSent {
                 session,
                 id,
@@ -11271,6 +11271,18 @@ impl Worker {
     /// while the app was not running instead of sending it late: a message
     /// written for last night should not land this morning.
     fn send_due_scheduled(&mut self) {
+        // Once, before anything is sent: a row left in flight by an earlier
+        // crash could have gone out already, so it is held for him to choose
+        // rather than sent again. Only once, because a send in flight now must
+        // keep its row.
+        if !self.scheduled_recovered {
+            self.scheduled_recovered = true;
+            match self.archive.reset_scheduled_sending() {
+                Ok(0) => {}
+                Ok(_) => self.emit_scheduled(),
+                Err(error) => eprintln!("scheduled messages not recovered: {error}"),
+            }
+        }
         let now = crate::util::now();
         let due = match self.archive.scheduled_due(now) {
             Ok(due) => due,
@@ -11282,7 +11294,6 @@ impl Worker {
         if due.is_empty() {
             return;
         }
-        let _ = self.archive.reset_scheduled_sending();
         // A link that is down cannot carry the message. It stays on the list
         // marked held, with its words, rather than landing in the chat as a
         // failed bubble he would have to clean up.
@@ -11312,9 +11323,15 @@ impl Worker {
             }
             // The row stays until the send answers, so a message that could
             // not go out is still where he left it.
-            if let Err(error) = self.archive.mark_scheduled_sending(&message.id) {
-                eprintln!("scheduled message not marked sending: {error}");
-                continue;
+            // The row is claimed in the database, so a second pass over the
+            // queue cannot send what this one already has.
+            match self.archive.mark_scheduled_sending(&message.id) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    eprintln!("scheduled message not marked sending: {error}");
+                    continue;
+                }
             }
             match self.send_text(message.chat, message.text, None, Vec::new(), None) {
                 Some(row) => {
@@ -12882,7 +12899,10 @@ impl Worker {
 
     /// Loads archived messages needed to scroll to a quote.
     fn search_messages(&mut self, query: String) {
-        match self.archive.search_messages(&query, crate::model::SEARCH_HITS) {
+        match self
+            .archive
+            .search_messages(&query, crate::model::SEARCH_HITS)
+        {
             Ok(mut messages) => {
                 for message in &mut messages {
                     self.polish(message);
@@ -16069,10 +16089,7 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
 /// Asks Google's free translate endpoint for `text` in English, with no key.
 /// Only the words go: the request names no chat, no sender and no account, and
 /// the words are never logged. `Ok(None)` means the text was already English.
-fn translate_to_english(
-    text: &str,
-    locale: crate::i18n::Locale,
-) -> Result<Option<String>, String> {
+fn translate_to_english(text: &str, locale: crate::i18n::Locale) -> Result<Option<String>, String> {
     let url = format!(
         "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q={}",
         percent_encode(text)
@@ -23524,7 +23541,7 @@ mod receipt_tests {
             older_ids_match: false,
             interactive_sending: HashMap::new(),
             awaiting_ack: HashMap::new(),
-        status_like_acks: HashMap::new(),
+            status_like_acks: HashMap::new(),
             send_turns: HashMap::new(),
             receipts_watch: None,
             receipts_pruned: Instant::now(),

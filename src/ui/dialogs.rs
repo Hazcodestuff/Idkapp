@@ -71,6 +71,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::CreatePoll(_) => 420.0,
                 Dialog::ScheduleMessage { .. } => 460.0,
                 Dialog::ScheduledMessages => 460.0,
+                Dialog::Downloads => 460.0,
+                Dialog::PinnedMessages { .. } => 460.0,
                 Dialog::SendLocation(_) => 420.0,
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
@@ -90,6 +92,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::CreatePoll(chat) => super::polls::create(app, ui, &chat),
                 Dialog::ScheduleMessage { chat } => schedule_message(app, ui, &chat),
                 Dialog::ScheduledMessages => scheduled_messages(app, ui),
+                Dialog::Downloads => downloads_manager(app, ui),
+                Dialog::PinnedMessages { chat } => pinned_messages(app, ui, &chat),
                 Dialog::SendLocation(chat) => super::locations::send(app, ui, &chat),
                 Dialog::PollResults { chat, message } => {
                     super::polls::results(app, ui, &chat, &message)
@@ -1137,10 +1141,7 @@ fn scheduled_messages(app: &mut App, ui: &mut egui::Ui) {
                 } else if message.held {
                     theme::text(
                         ui,
-                        gettext(
-                            locale,
-                            "Not sent: the link was down when its time came. Send it now?",
-                        ),
+                        gettext(locale, "Not confirmed as sent. Send it now?"),
                         theme::regular(12.0),
                         palette.danger,
                     );
@@ -1189,6 +1190,134 @@ fn scheduled_messages(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(8.0);
     }
+    cancel_row(app, ui);
+}
+
+/// Lists every active media download across all chats with a live progress
+/// bar and a button to jump directly to its chat.
+fn downloads_manager(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    title(ui, app, &gettext(locale, "Downloads"));
+    let mut active: Vec<(String, String, u8)> = Vec::new();
+    for (chat_id, items) in &app.download_progress {
+        for (message_id, &percent) in items {
+            active.push((chat_id.clone(), message_id.clone(), percent));
+        }
+    }
+    active.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if active.is_empty() {
+        ui.label(
+            egui::RichText::new(gettext(locale, "No downloads in progress."))
+                .font(theme::regular(13.5))
+                .color(palette.secondary),
+        );
+        cancel_row(app, ui);
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show(ui, |ui| {
+            for (chat_id, message_id, percent) in active {
+                let chat_name = app
+                    .chats
+                    .iter()
+                    .find(|c| c.id == chat_id)
+                    .map(|c| c.name.clone())
+                    .unwrap_or_else(|| chat_id.clone());
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        theme::text(ui, &chat_name, theme::medium(13.5), palette.text);
+                        ui.add(
+                            egui::ProgressBar::new((percent as f32 / 100.0).clamp(0.0, 1.0))
+                                .text(format!("{percent}%")),
+                        );
+                        ui.label(
+                            egui::RichText::new(message_id)
+                                .font(theme::regular(11.5))
+                                .color(palette.dim),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let open = gettext(locale, "Open chat");
+                        if theme::pill_button(ui, &palette, &open, false).clicked() {
+                            app.actions.push(Action::OpenChat(chat_id));
+                            app.actions.push(Action::CloseDialog);
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+            }
+        });
+    cancel_row(app, ui);
+}
+
+/// Lists every live pinned message for one chat with quick jump and unpin
+/// controls.
+fn pinned_messages(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    title(ui, app, &gettext(locale, "Pinned messages"));
+    let now = crate::util::now();
+    let rows: Vec<crate::archive::Pinned> = app
+        .chat_pins
+        .get(chat)
+        .map(|pins| {
+            pins.iter()
+                .filter(|row| row.expires_at == 0 || row.expires_at > now)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if rows.is_empty() {
+        ui.label(
+            egui::RichText::new(gettext(locale, "No pinned messages in this chat."))
+                .font(theme::regular(13.5))
+                .color(palette.secondary),
+        );
+        cancel_row(app, ui);
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .max_height(320.0)
+        .show(ui, |ui| {
+            for row in rows.into_iter().rev() {
+                let body = crate::markup::plain(&app.resolve_mention_tokens(&row.text), &[]);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        theme::text(ui, &body, theme::regular(13.5), palette.text);
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let unpin = gettext(locale, "Unpin");
+                        if theme::icon_button(
+                            ui,
+                            Icon::PinOff,
+                            16.0,
+                            palette.secondary,
+                            palette.text,
+                            &unpin,
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::SetMessagePinned {
+                                chat: chat.to_owned(),
+                                message: row.id.clone(),
+                                pinned: false,
+                            });
+                        }
+                        let jump = gettext(locale, "Jump");
+                        if theme::pill_button(ui, &palette, &jump, false).clicked() {
+                            app.actions.push(Action::OpenMessage {
+                                chat: chat.to_owned(),
+                                message: row.id.clone(),
+                            });
+                            app.actions.push(Action::CloseDialog);
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+            }
+        });
     cancel_row(app, ui);
 }
 

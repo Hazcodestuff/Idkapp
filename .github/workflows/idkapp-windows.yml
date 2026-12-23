@@ -27,8 +27,11 @@ jobs:
           - aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # The same compiler rust-toolchain.toml pins, so a build here and a
+      # build on his machine are the same Rust.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.98.0
           targets: ${{ matrix.target }}
       - name: Add the target's standard library
         run: rustup target add ${{ matrix.target }}

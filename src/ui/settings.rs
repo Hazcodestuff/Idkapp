@@ -1335,6 +1335,54 @@ fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
         {
             app.actions.push(Action::OpenThemesFolder);
         }
+        // Instant live-preview accent swatches + custom RGB picker.
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(crate::i18n::gettext(app.locale, "Accent colour"))
+                .font(theme::regular(13.0))
+                .color(palette.secondary),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for &(name, rgb) in Palette::ACCENT_PRESETS {
+                let swatch_color = egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                let active = app.settings.accent_color == Some(rgb);
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::Vec2::splat(22.0), egui::Sense::click());
+                ui.painter().circle_filled(rect.center(), 9.0, swatch_color);
+                if active {
+                    ui.painter()
+                        .circle_stroke(rect.center(), 11.0, egui::Stroke::new(2.0, palette.text));
+                }
+                if response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(name)
+                    .clicked()
+                {
+                    app.actions.push(Action::SetAccent(Some(rgb)));
+                }
+            }
+            let mut custom_rgb = app.settings.accent_color.unwrap_or([
+                palette.accent.r(),
+                palette.accent.g(),
+                palette.accent.b(),
+            ]);
+            if ui.color_edit_button_srgb(&mut custom_rgb).changed() {
+                app.actions.push(Action::SetAccent(Some(custom_rgb)));
+            }
+            if app.settings.accent_color.is_some()
+                && theme::soft_button(
+                    ui,
+                    &palette,
+                    None,
+                    &crate::i18n::gettext(app.locale, "Default"),
+                    false,
+                )
+                .clicked()
+            {
+                app.actions.push(Action::SetAccent(None));
+            }
+        });
         if theme::soft_button(
             ui,
             &palette,

@@ -2863,6 +2863,10 @@ pub enum Dialog {
     ScheduleMessage { chat: ChatId },
     /// The messages waiting to go, with the time each one will.
     ScheduledMessages,
+    /// Active media downloads across every chat, with progress bars.
+    Downloads,
+    /// Every currently pinned message for the given chat in one place.
+    PinnedMessages { chat: ChatId },
     About,
     ConfirmUnlink,
     ConfirmRemoveAccount(AccountId),
@@ -3869,6 +3873,9 @@ pub enum Action {
     DownloadUpdate,
     InstallUpdate,
     SetTheme(crate::settings::ThemeChoice),
+    /// Overrides the active theme's accent colour live, or resets it to the
+    /// theme's own default when `None`.
+    SetAccent(Option<[u8; 3]>),
     /// Draws the interface in the platform's font or in the bundled Inter.
     SetFont(crate::settings::FontChoice),
     /// Windows and Linux: draws ZapFast's own title bar and window buttons

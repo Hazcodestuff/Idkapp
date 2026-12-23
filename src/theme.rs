@@ -207,6 +207,447 @@ impl Palette {
         }
     }
 
+    /// Curated accent swatches offered in Settings alongside the custom RGB
+    /// picker. Clicking any swatch updates the active palette immediately.
+    pub const ACCENT_PRESETS: &'static [(&'static str, [u8; 3])] = &[
+        ("Emerald", [0x00, 0xa8, 0x84]),
+        ("Ocean", [0x00, 0x91, 0xff]),
+        ("Sky", [0x38, 0xbd, 0xf8]),
+        ("Indigo", [0x63, 0x66, 0xf1]),
+        ("Violet", [0x8b, 0x5c, 0xf6]),
+        ("Lavender", [0xa7, 0x8b, 0xfa]),
+        ("Fuchsia", [0xd9, 0x46, 0xef]),
+        ("Rose", [0xf4, 0x3f, 0x5e]),
+        ("Coral", [0xfb, 0x71, 0x85]),
+        ("Crimson", [0xef, 0x44, 0x44]),
+        ("Sunset", [0xf9, 0x73, 0x16]),
+        ("Amber", [0xf5, 0x9e, 0x0b]),
+        ("Gold", [0xea, 0xb3, 0x08]),
+        ("Lime", [0x84, 0xcc, 0x16]),
+        ("Mint", [0x2d, 0xd4, 0xbf]),
+        ("Slate", [0x94, 0xa3, 0xb8]),
+    ];
+
+    /// Resolves any built-in [`crate::settings::ThemeChoice`] into its palette.
+    pub fn from_theme(choice: crate::settings::ThemeChoice, dark: bool) -> Self {
+        use crate::settings::ThemeChoice;
+        match choice {
+            ThemeChoice::Dark => Self::dark(),
+            ThemeChoice::Light => Self::light(),
+            ThemeChoice::System => {
+                if dark {
+                    Self::dark()
+                } else {
+                    Self::light()
+                }
+            }
+            ThemeChoice::Messages => {
+                if dark {
+                    Self::messages()
+                } else {
+                    Self::messages_light()
+                }
+            }
+            ThemeChoice::Glass => Self::glass(),
+            ThemeChoice::GlassLight => Self::glass_light(),
+            ThemeChoice::Midnight => Self::midnight(),
+            ThemeChoice::Nord => Self::nord(),
+            ThemeChoice::TokyoNight => Self::tokyo_night(),
+            ThemeChoice::Catppuccin => Self::catppuccin(),
+            ThemeChoice::Dracula => Self::dracula(),
+            ThemeChoice::Gruvbox => Self::gruvbox(),
+            ThemeChoice::RosePine => Self::rose_pine(),
+            ThemeChoice::SolarizedDark => Self::solarized_dark(),
+            ThemeChoice::Forest => Self::forest(),
+            ThemeChoice::Sepia => Self::sepia(),
+        }
+    }
+
+    /// Overrides the palette's accent colour, deriving a readable hover shade
+    /// and high-contrast foreground automatically.
+    pub fn with_accent(mut self, rgb: [u8; 3]) -> Self {
+        let [r, g, b] = rgb;
+        let accent = Color32::from_rgb(r, g, b);
+        let shift = |channel: u8, delta: f32| -> u8 {
+            if delta >= 0.0 {
+                (f32::from(channel) + (255.0 - f32::from(channel)) * delta).round() as u8
+            } else {
+                (f32::from(channel) * (1.0 + delta)).round() as u8
+            }
+        };
+        let hover_delta = if self.dark { 0.22 } else { -0.16 };
+        let accent_hover = Color32::from_rgb(
+            shift(r, hover_delta),
+            shift(g, hover_delta),
+            shift(b, hover_delta),
+        );
+        // Perceived luminance determines dark vs. white ink on accent buttons.
+        let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+        let on_accent = if luminance > 155.0 {
+            Color32::from_rgb(0x11, 0x18, 0x1c)
+        } else {
+            Color32::WHITE
+        };
+        self.accent = accent;
+        self.accent_hover = accent_hover;
+        self.on_accent = on_accent;
+        self.link = if self.dark {
+            Color32::from_rgb(shift(r, 0.25), shift(g, 0.25), shift(b, 0.25))
+        } else {
+            Color32::from_rgb(shift(r, -0.18), shift(g, -0.18), shift(b, -0.18))
+        };
+        self.read = self.link;
+        self
+    }
+
+    /// Translucent frosted dark glass theme (uses the platform backdrop).
+    pub fn glass() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgba_unmultiplied(0x14, 0x18, 0x20, 210),
+            panel: Color32::from_rgba_unmultiplied(0x1c, 0x22, 0x2e, 195),
+            surface: Color32::from_rgba_unmultiplied(0x28, 0x31, 0x42, 185),
+            surface_hover: Color32::from_rgba_unmultiplied(0x34, 0x3f, 0x54, 200),
+            surface_active: Color32::from_rgba_unmultiplied(0x40, 0x4d, 0x66, 215),
+            outline: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 28),
+            text: Color32::from_rgb(0xf2, 0xf5, 0xfa),
+            secondary: Color32::from_rgb(0xb4, 0xbe, 0xd0),
+            dim: Color32::from_rgb(0x94, 0xa0, 0xb5),
+            accent: Color32::from_rgb(0x38, 0xbd, 0xf8),
+            accent_hover: Color32::from_rgb(0x7d, 0xd3, 0xfc),
+            on_accent: Color32::from_rgb(0x0b, 0x14, 0x1a),
+            danger: Color32::from_rgb(0xfb, 0x71, 0x85),
+            warning: Color32::from_rgb(0xfb, 0xbf, 0x24),
+            overlay: Color32::from_rgba_unmultiplied(0x1f, 0x26, 0x33, 232),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgba_unmultiplied(0x12, 0x16, 0x1e, 200),
+            bubble_in: Color32::from_rgba_unmultiplied(0x26, 0x2f, 0x3f, 215),
+            bubble_out: Color32::from_rgb(0x00, 0x6b, 0x99),
+            link: Color32::from_rgb(0x7d, 0xd3, 0xfc),
+            read: Color32::from_rgb(0x7d, 0xd3, 0xfc),
+            bubbles: BubbleStyle::Messages,
+        }
+    }
+
+    /// Translucent frosted light glass theme (uses the platform backdrop).
+    pub fn glass_light() -> Self {
+        Self {
+            dark: false,
+            window: Color32::from_rgba_unmultiplied(0xf4, 0xf7, 0xfb, 222),
+            panel: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 195),
+            surface: Color32::from_rgba_unmultiplied(0xe9, 0xef, 0xf7, 190),
+            surface_hover: Color32::from_rgba_unmultiplied(0xdc, 0xe5, 0xf0, 210),
+            surface_active: Color32::from_rgba_unmultiplied(0xcf, 0xda, 0xe8, 225),
+            outline: Color32::from_black_alpha(26),
+            text: Color32::from_rgb(0x16, 0x1e, 0x29),
+            secondary: Color32::from_rgb(0x4b, 0x58, 0x6b),
+            dim: Color32::from_rgb(0x63, 0x70, 0x82),
+            accent: Color32::from_rgb(0x02, 0x84, 0xc7),
+            accent_hover: Color32::from_rgb(0x03, 0x69, 0xa1),
+            on_accent: Color32::WHITE,
+            danger: Color32::from_rgb(0xe1, 0x1d, 0x48),
+            warning: Color32::from_rgb(0xb4, 0x53, 0x09),
+            overlay: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 236),
+            shadow: Color32::from_black_alpha(LIGHT_SHADOW_ALPHA),
+            chat: Color32::from_rgba_unmultiplied(0xf0, 0xf4, 0xfa, 210),
+            bubble_in: Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 230),
+            bubble_out: Color32::from_rgb(0x02, 0x84, 0xc7),
+            link: Color32::from_rgb(0x03, 0x69, 0xa1),
+            read: Color32::from_rgb(0x03, 0x69, 0xa1),
+            bubbles: BubbleStyle::Messages,
+        }
+    }
+
+    /// True OLED black dark theme.
+    pub fn midnight() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x00, 0x00, 0x00),
+            panel: Color32::from_rgb(0x08, 0x08, 0x0a),
+            surface: Color32::from_rgb(0x14, 0x14, 0x17),
+            surface_hover: Color32::from_rgb(0x1f, 0x1f, 0x24),
+            surface_active: Color32::from_rgb(0x2a, 0x2a, 0x30),
+            outline: Color32::from_rgb(0x22, 0x22, 0x28),
+            text: Color32::from_rgb(0xf4, 0xf4, 0xf6),
+            secondary: Color32::from_rgb(0xa1, 0xa1, 0xaa),
+            dim: Color32::from_rgb(0x88, 0x88, 0x92),
+            accent: Color32::from_rgb(0x63, 0x66, 0xf1),
+            accent_hover: Color32::from_rgb(0x81, 0x8c, 0xf8),
+            on_accent: Color32::WHITE,
+            danger: Color32::from_rgb(0xf4, 0x3f, 0x5e),
+            warning: Color32::from_rgb(0xf5, 0x9e, 0x0b),
+            overlay: Color32::from_rgb(0x12, 0x12, 0x16),
+            shadow: Color32::from_black_alpha(180),
+            chat: Color32::from_rgb(0x00, 0x00, 0x00),
+            bubble_in: Color32::from_rgb(0x16, 0x16, 0x1a),
+            bubble_out: Color32::from_rgb(0x2d, 0x30, 0x6b),
+            link: Color32::from_rgb(0x81, 0x8c, 0xf8),
+            read: Color32::from_rgb(0x81, 0x8c, 0xf8),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Cool Arctic slate-blue theme (Nord).
+    pub fn nord() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x24, 0x29, 0x33),
+            panel: Color32::from_rgb(0x2e, 0x34, 0x40),
+            surface: Color32::from_rgb(0x3b, 0x42, 0x52),
+            surface_hover: Color32::from_rgb(0x43, 0x4c, 0x5e),
+            surface_active: Color32::from_rgb(0x4c, 0x56, 0x6a),
+            outline: Color32::from_rgb(0x43, 0x4c, 0x5e),
+            text: Color32::from_rgb(0xec, 0xef, 0xf4),
+            secondary: Color32::from_rgb(0xd8, 0xde, 0xe9),
+            dim: Color32::from_rgb(0x9a, 0xa5, 0xb8),
+            accent: Color32::from_rgb(0x88, 0xc0, 0xd0),
+            accent_hover: Color32::from_rgb(0x8f, 0xbc, 0xbb),
+            on_accent: Color32::from_rgb(0x24, 0x29, 0x33),
+            danger: Color32::from_rgb(0xbf, 0x61, 0x6a),
+            warning: Color32::from_rgb(0xeb, 0xcb, 0x8b),
+            overlay: Color32::from_rgb(0x3b, 0x42, 0x52),
+            shadow: Color32::from_black_alpha(140),
+            chat: Color32::from_rgb(0x24, 0x29, 0x33),
+            bubble_in: Color32::from_rgb(0x3b, 0x42, 0x52),
+            bubble_out: Color32::from_rgb(0x43, 0x5b, 0x73),
+            link: Color32::from_rgb(0x88, 0xc0, 0xd0),
+            read: Color32::from_rgb(0x88, 0xc0, 0xd0),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Deep indigo night sky theme (Tokyo Night).
+    pub fn tokyo_night() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x16, 0x16, 0x1e),
+            panel: Color32::from_rgb(0x1a, 0x1b, 0x26),
+            surface: Color32::from_rgb(0x24, 0x28, 0x3b),
+            surface_hover: Color32::from_rgb(0x2f, 0x35, 0x4d),
+            surface_active: Color32::from_rgb(0x3b, 0x42, 0x61),
+            outline: Color32::from_rgb(0x29, 0x2e, 0x42),
+            text: Color32::from_rgb(0xc0, 0xca, 0xf5),
+            secondary: Color32::from_rgb(0x9a, 0xa5, 0xce),
+            dim: Color32::from_rgb(0x78, 0x7c, 0x99),
+            accent: Color32::from_rgb(0x7a, 0xa2, 0xf7),
+            accent_hover: Color32::from_rgb(0x89, 0xdd, 0xff),
+            on_accent: Color32::from_rgb(0x16, 0x16, 0x1e),
+            danger: Color32::from_rgb(0xf7, 0x76, 0x8e),
+            warning: Color32::from_rgb(0xe0, 0xaf, 0x68),
+            overlay: Color32::from_rgb(0x24, 0x28, 0x3b),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x16, 0x16, 0x1e),
+            bubble_in: Color32::from_rgb(0x24, 0x28, 0x3b),
+            bubble_out: Color32::from_rgb(0x28, 0x3b, 0x64),
+            link: Color32::from_rgb(0x7d, 0xcf, 0xff),
+            read: Color32::from_rgb(0x7d, 0xcf, 0xff),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Warm pastel dark theme (Catppuccin Mocha).
+    pub fn catppuccin() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x18, 0x18, 0x25),
+            panel: Color32::from_rgb(0x1e, 0x1e, 0x2e),
+            surface: Color32::from_rgb(0x31, 0x32, 0x44),
+            surface_hover: Color32::from_rgb(0x45, 0x47, 0x5a),
+            surface_active: Color32::from_rgb(0x58, 0x5b, 0x70),
+            outline: Color32::from_rgb(0x31, 0x32, 0x44),
+            text: Color32::from_rgb(0xcd, 0xd6, 0xf4),
+            secondary: Color32::from_rgb(0xba, 0xc2, 0xde),
+            dim: Color32::from_rgb(0x93, 0x99, 0xb2),
+            accent: Color32::from_rgb(0xcb, 0xa6, 0xf7),
+            accent_hover: Color32::from_rgb(0xdc, 0xc2, 0xfc),
+            on_accent: Color32::from_rgb(0x18, 0x18, 0x25),
+            danger: Color32::from_rgb(0xf3, 0x8b, 0xa8),
+            warning: Color32::from_rgb(0xf9, 0xe2, 0xaf),
+            overlay: Color32::from_rgb(0x31, 0x32, 0x44),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x18, 0x18, 0x25),
+            bubble_in: Color32::from_rgb(0x31, 0x32, 0x44),
+            bubble_out: Color32::from_rgb(0x4e, 0x3b, 0x6b),
+            link: Color32::from_rgb(0x89, 0xb4, 0xfa),
+            read: Color32::from_rgb(0x89, 0xb4, 0xfa),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Classic charcoal and violet theme (Dracula).
+    pub fn dracula() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x1e, 0x1f, 0x29),
+            panel: Color32::from_rgb(0x28, 0x2a, 0x36),
+            surface: Color32::from_rgb(0x38, 0x3a, 0x4a),
+            surface_hover: Color32::from_rgb(0x44, 0x47, 0x5a),
+            surface_active: Color32::from_rgb(0x52, 0x55, 0x6c),
+            outline: Color32::from_rgb(0x44, 0x47, 0x5a),
+            text: Color32::from_rgb(0xf8, 0xf8, 0xf2),
+            secondary: Color32::from_rgb(0xbd, 0xc3, 0xdc),
+            dim: Color32::from_rgb(0x95, 0x9c, 0xc2),
+            accent: Color32::from_rgb(0xbd, 0x93, 0xf9),
+            accent_hover: Color32::from_rgb(0xd6, 0xac, 0xff),
+            on_accent: Color32::from_rgb(0x1e, 0x1f, 0x29),
+            danger: Color32::from_rgb(0xff, 0x55, 0x55),
+            warning: Color32::from_rgb(0xf1, 0xfa, 0x8c),
+            overlay: Color32::from_rgb(0x38, 0x3a, 0x4a),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x1e, 0x1f, 0x29),
+            bubble_in: Color32::from_rgb(0x38, 0x3a, 0x4a),
+            bubble_out: Color32::from_rgb(0x4b, 0x39, 0x6e),
+            link: Color32::from_rgb(0x8b, 0xe9, 0xfd),
+            read: Color32::from_rgb(0x8b, 0xe9, 0xfd),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Warm retro earthy dark theme (Gruvbox).
+    pub fn gruvbox() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x1d, 0x20, 0x21),
+            panel: Color32::from_rgb(0x28, 0x28, 0x28),
+            surface: Color32::from_rgb(0x3c, 0x38, 0x36),
+            surface_hover: Color32::from_rgb(0x50, 0x49, 0x45),
+            surface_active: Color32::from_rgb(0x66, 0x5c, 0x54),
+            outline: Color32::from_rgb(0x50, 0x49, 0x45),
+            text: Color32::from_rgb(0xeb, 0xdb, 0xb2),
+            secondary: Color32::from_rgb(0xd5, 0xc4, 0xa1),
+            dim: Color32::from_rgb(0xa8, 0x99, 0x84),
+            accent: Color32::from_rgb(0xfe, 0x80, 0x19),
+            accent_hover: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+            on_accent: Color32::from_rgb(0x1d, 0x20, 0x21),
+            danger: Color32::from_rgb(0xfb, 0x49, 0x34),
+            warning: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+            overlay: Color32::from_rgb(0x3c, 0x38, 0x36),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x1d, 0x20, 0x21),
+            bubble_in: Color32::from_rgb(0x3c, 0x38, 0x36),
+            bubble_out: Color32::from_rgb(0x6b, 0x41, 0x21),
+            link: Color32::from_rgb(0x83, 0xa5, 0x98),
+            read: Color32::from_rgb(0x83, 0xa5, 0x98),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Soft muted plum and rose dark theme (Rosé Pine).
+    pub fn rose_pine() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x19, 0x17, 0x24),
+            panel: Color32::from_rgb(0x1f, 0x1d, 0x2e),
+            surface: Color32::from_rgb(0x26, 0x23, 0x3a),
+            surface_hover: Color32::from_rgb(0x33, 0x2f, 0x4a),
+            surface_active: Color32::from_rgb(0x40, 0x3d, 0x52),
+            outline: Color32::from_rgb(0x33, 0x2f, 0x4a),
+            text: Color32::from_rgb(0xe0, 0xde, 0xf4),
+            secondary: Color32::from_rgb(0xc4, 0xbd, 0xd8),
+            dim: Color32::from_rgb(0x90, 0x8c, 0xaa),
+            accent: Color32::from_rgb(0xeb, 0xbc, 0xba),
+            accent_hover: Color32::from_rgb(0xf6, 0xc1, 0x77),
+            on_accent: Color32::from_rgb(0x19, 0x17, 0x24),
+            danger: Color32::from_rgb(0xeb, 0x6f, 0x92),
+            warning: Color32::from_rgb(0xf6, 0xc1, 0x77),
+            overlay: Color32::from_rgb(0x26, 0x23, 0x3a),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x19, 0x17, 0x24),
+            bubble_in: Color32::from_rgb(0x26, 0x23, 0x3a),
+            bubble_out: Color32::from_rgb(0x52, 0x34, 0x4c),
+            link: Color32::from_rgb(0x9c, 0xcf, 0xd8),
+            read: Color32::from_rgb(0x9c, 0xcf, 0xd8),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Classic balanced teal-blue dark theme (Solarized Dark).
+    pub fn solarized_dark() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x00, 0x21, 0x2b),
+            panel: Color32::from_rgb(0x00, 0x2b, 0x36),
+            surface: Color32::from_rgb(0x07, 0x36, 0x42),
+            surface_hover: Color32::from_rgb(0x0c, 0x43, 0x52),
+            surface_active: Color32::from_rgb(0x14, 0x51, 0x61),
+            outline: Color32::from_rgb(0x0f, 0x41, 0x4d),
+            text: Color32::from_rgb(0xee, 0xe8, 0xd5),
+            secondary: Color32::from_rgb(0x93, 0xa1, 0xa1),
+            dim: Color32::from_rgb(0x83, 0x94, 0x96),
+            accent: Color32::from_rgb(0x2a, 0xa1, 0x98),
+            accent_hover: Color32::from_rgb(0x3a, 0xc2, 0xb8),
+            on_accent: Color32::from_rgb(0x00, 0x21, 0x2b),
+            danger: Color32::from_rgb(0xdc, 0x32, 0x2f),
+            warning: Color32::from_rgb(0xb5, 0x89, 0x00),
+            overlay: Color32::from_rgb(0x07, 0x36, 0x42),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x00, 0x21, 0x2b),
+            bubble_in: Color32::from_rgb(0x07, 0x36, 0x42),
+            bubble_out: Color32::from_rgb(0x12, 0x4e, 0x52),
+            link: Color32::from_rgb(0x26, 0x8b, 0xd2),
+            read: Color32::from_rgb(0x26, 0x8b, 0xd2),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Deep moss and pine green dark theme.
+    pub fn forest() -> Self {
+        Self {
+            dark: true,
+            window: Color32::from_rgb(0x0f, 0x18, 0x12),
+            panel: Color32::from_rgb(0x14, 0x20, 0x18),
+            surface: Color32::from_rgb(0x1f, 0x30, 0x24),
+            surface_hover: Color32::from_rgb(0x28, 0x3e, 0x2e),
+            surface_active: Color32::from_rgb(0x32, 0x4c, 0x39),
+            outline: Color32::from_rgb(0x26, 0x3a, 0x2c),
+            text: Color32::from_rgb(0xe6, 0xf2, 0xe8),
+            secondary: Color32::from_rgb(0x9e, 0xb8, 0xa4),
+            dim: Color32::from_rgb(0x84, 0x9c, 0x89),
+            accent: Color32::from_rgb(0x4a, 0xde, 0x80),
+            accent_hover: Color32::from_rgb(0x86, 0xef, 0xac),
+            on_accent: Color32::from_rgb(0x0f, 0x18, 0x12),
+            danger: Color32::from_rgb(0xf8, 0x71, 0x71),
+            warning: Color32::from_rgb(0xfa, 0xcc, 0x15),
+            overlay: Color32::from_rgb(0x1f, 0x30, 0x24),
+            shadow: Color32::from_black_alpha(150),
+            chat: Color32::from_rgb(0x0f, 0x18, 0x12),
+            bubble_in: Color32::from_rgb(0x1f, 0x30, 0x24),
+            bubble_out: Color32::from_rgb(0x22, 0x54, 0x38),
+            link: Color32::from_rgb(0x6e, 0xe7, 0xb7),
+            read: Color32::from_rgb(0x6e, 0xe7, 0xb7),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
+    /// Warm paper-like light theme (Sepia).
+    pub fn sepia() -> Self {
+        Self {
+            dark: false,
+            window: Color32::from_rgb(0xf4, 0xed, 0xe1),
+            panel: Color32::from_rgb(0xfa, 0xf5, 0xec),
+            surface: Color32::from_rgb(0xed, 0xe3, 0xd2),
+            surface_hover: Color32::from_rgb(0xe3, 0xd6, 0xc1),
+            surface_active: Color32::from_rgb(0xd8, 0xc8, 0xae),
+            outline: Color32::from_rgb(0xdf, 0xd4, 0xc1),
+            text: Color32::from_rgb(0x3a, 0x2e, 0x24),
+            secondary: Color32::from_rgb(0x6a, 0x57, 0x48),
+            dim: Color32::from_rgb(0x7c, 0x6a, 0x5b),
+            accent: Color32::from_rgb(0x9a, 0x5b, 0x25),
+            accent_hover: Color32::from_rgb(0x7e, 0x47, 0x1a),
+            on_accent: Color32::WHITE,
+            danger: Color32::from_rgb(0xb8, 0x32, 0x2c),
+            warning: Color32::from_rgb(0x99, 0x66, 0x00),
+            overlay: Color32::from_rgb(0xfd, 0xf9, 0xf2),
+            shadow: Color32::from_black_alpha(LIGHT_SHADOW_ALPHA),
+            chat: Color32::from_rgb(0xf1, 0xe8, 0xd8),
+            bubble_in: Color32::from_rgb(0xff, 0xfc, 0xf6),
+            bubble_out: Color32::from_rgb(0xe6, 0xd4, 0xb8),
+            link: Color32::from_rgb(0x8c, 0x4f, 0x1f),
+            read: Color32::from_rgb(0x8c, 0x4f, 0x1f),
+            bubbles: BubbleStyle::WhatsApp,
+        }
+    }
+
     /// The two ends of the gradient your own bubbles run through in the
     /// Messages style, top of the view to bottom: ChatKit draws them with a
     /// dynamic gradient (`CKUIBehavior.shouldUseDynamicGradient`, on for the

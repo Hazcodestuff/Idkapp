@@ -1679,13 +1679,12 @@ impl App {
         active: usize,
         waker: Waker,
     ) -> Self {
-        let palette = settings
+        let base_palette = settings
             .cached_palette()
-            .unwrap_or_else(|| match settings.theme {
-                ThemeChoice::Light => Palette::light(),
-                ThemeChoice::Messages => Palette::messages(),
-                _ => Palette::dark(),
-            });
+            .unwrap_or_else(|| Palette::from_theme(settings.theme, true));
+        let palette = settings
+            .accent_color
+            .map_or(base_palette, |rgb| base_palette.with_accent(rgb));
         let locale = crate::i18n::resolve(settings.interface_language);
         // With a password set, ZapFast starts locked.
         let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
@@ -8391,10 +8390,12 @@ impl App {
     fn apply_theme(&mut self, ctx: &egui::Context) {
         let preference = self.settings.cached_palette().map_or_else(
             || match self.settings.theme {
-                ThemeChoice::Dark => egui::ThemePreference::Dark,
-                ThemeChoice::Light => egui::ThemePreference::Light,
+                ThemeChoice::Light | ThemeChoice::GlassLight | ThemeChoice::Sepia => {
+                    egui::ThemePreference::Light
+                }
                 // Messages follows the system's appearance, as Messages does.
                 ThemeChoice::System | ThemeChoice::Messages => egui::ThemePreference::System,
+                _ => egui::ThemePreference::Dark,
             },
             |palette| {
                 if palette.dark {
@@ -8437,19 +8438,14 @@ impl App {
                     == egui::Theme::Dark
             }
         };
-        let palette = self.settings.cached_palette().unwrap_or_else(|| {
-            if self.settings.theme == ThemeChoice::Messages {
-                if dark {
-                    Palette::messages()
-                } else {
-                    Palette::messages_light()
-                }
-            } else if dark {
-                Palette::dark()
-            } else {
-                Palette::light()
-            }
-        });
+        let base_palette = self
+            .settings
+            .cached_palette()
+            .unwrap_or_else(|| Palette::from_theme(self.settings.theme, dark));
+        let palette = self
+            .settings
+            .accent_color
+            .map_or(base_palette, |rgb| base_palette.with_accent(rgb));
         if crate::theme::apply_text_rendering_change(ctx) {
             self.applied_dark = None;
         }
@@ -11325,6 +11321,13 @@ impl App {
                 self.settings.custom_theme_cache = None;
                 self.mark_settings_dirty();
                 self.apply_theme(ctx);
+            }
+            Action::SetAccent(color) => {
+                if self.settings.accent_color != color {
+                    self.settings.accent_color = color;
+                    self.mark_settings_dirty();
+                    self.apply_theme(ctx);
+                }
             }
             Action::SetFont(choice) => {
                 self.settings.font = choice;
