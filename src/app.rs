@@ -1444,7 +1444,7 @@ fn tray_action(event: fastframe_tray::Event, window_hidden: bool) -> Option<Acti
 fn tray_config(lockable: bool, locale: crate::i18n::Locale, name: &str) -> fastframe_tray::Config {
     use crate::i18n::gettext;
     use fastframe_tray::MenuItem;
-    let named = |text: &str| gettext(locale, text).replace("{name}", name);
+    let named = |text: &'static str| gettext(locale, text).replace("{name}", name);
     fastframe_tray::Config {
         id: "zapfast",
         title: name.to_owned(),

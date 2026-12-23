@@ -6260,7 +6260,7 @@ impl Worker {
         if !from_me
             && let Some(tag) = context_of(base)
                 .and_then(|context| context.member_label.as_option())
-                .map(|label| label.label.trim().to_owned())
+                .and_then(|label| label.label.as_deref().map(str::trim).map(str::to_owned))
             && !tag.is_empty()
             && self
                 .archive
@@ -16167,7 +16167,9 @@ async fn prepare_sticker(
         .audio_message
         .into_option()
     {
-        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(audio));
+        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+            audio,
+        )));
     }
     let message = {
         let mut proto = wa::Message::default();
