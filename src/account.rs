@@ -202,6 +202,9 @@ pub struct Account {
     pub schedule_edit: Option<String>,
     /// The statuses liked from this window, so their hearts stay filled.
     pub status_likes: std::collections::HashSet<String>,
+    /// Translations asked for in this session, by message id, so asking
+    /// twice does not translate twice.
+    pub translations: std::collections::HashMap<String, crate::model::Translation>,
     /// A message shared to the status composer whose picture is still
     /// downloading: the composer opens when it lands.
     pub share_after_download: Option<(ChatId, String)>,
@@ -382,6 +385,7 @@ impl Account {
             schedule_at: None,
             schedule_edit: None,
             status_likes: std::collections::HashSet::new(),
+            translations: std::collections::HashMap::new(),
             share_after_download: None,
             repost_after_download: None,
             status_background: crate::ui::updates::BACKGROUNDS[0],

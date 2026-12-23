@@ -857,6 +857,20 @@ pub struct Reaction {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
+/// A translation asked for on one message, kept against the message's id so
+/// asking twice does not translate twice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Translation {
+    /// The request is out.
+    Asked,
+    /// The message's words in English.
+    Done(String),
+    /// It was already English.
+    English,
+    /// It could not be translated, with what to say about it.
+    Failed(String),
+}
+
 pub enum Content {
     Text {
         text: String,
@@ -1733,6 +1747,29 @@ impl Content {
     }
 
     /// An audio sticker's sound, when this is one.
+    /// The words a translation would carry: the message's text, or the caption
+    /// of a picture, a video or a file. None for a sticker, a voice note, or
+    /// anything else with nothing to translate.
+    pub fn translatable(&self) -> Option<&str> {
+        let words = match self {
+            Self::Text { text, .. } | Self::Interactive { text, .. } => text.as_str(),
+            Self::Image {
+                caption: Some(caption),
+                ..
+            }
+            | Self::Video {
+                caption: Some(caption),
+                ..
+            }
+            | Self::Document {
+                caption: Some(caption),
+                ..
+            } => caption.as_str(),
+            _ => return None,
+        };
+        (!words.trim().is_empty()).then_some(words)
+    }
+
     pub fn sticker_audio(&self) -> Option<&Motion> {
         match self {
             Self::Sticker { audio, .. } => audio.as_ref(),
@@ -3181,6 +3218,13 @@ pub enum Action {
     /// Opens the list of messages waiting to go, and asks for the current
     /// one so a message that missed its time while the app was closed shows.
     OpenScheduled,
+    /// Asks for `message`'s words in English. Nothing is translated on its
+    /// own, and only the message's own words leave the device.
+    TranslateMessage {
+        chat: ChatId,
+        message: String,
+        text: String,
+    },
     /// Likes one status the person tapped the heart on. Nothing likes a post
     /// on its own.
     LikeStatus {

@@ -4593,6 +4593,19 @@ impl App {
                     self.status_index = position;
                 }
             }
+            Event::Translated {
+                chat,
+                message,
+                translated,
+            } => {
+                let _ = chat;
+                let shown = match translated {
+                    Ok(Some(text)) => crate::model::Translation::Done(text),
+                    Ok(None) => crate::model::Translation::English,
+                    Err(error) => crate::model::Translation::Failed(error),
+                };
+                self.translations.insert(message, shown);
+            }
             Event::StatusLiked { id, liking } => {
                 if liking {
                     self.status_likes.insert(id);
@@ -5346,6 +5359,8 @@ impl App {
                 }
             }
             Event::MessageDeleted { chat, id } => {
+                // A translation belongs to its message, and goes with it.
+                self.translations.remove(&id);
                 // The current message deleted, the list's cursor goes to the
                 // one after it, or before it when it was the newest, so the
                 // reader stays where they were rather than at the newest.
@@ -8807,6 +8822,23 @@ impl App {
             }
             Action::DeleteStatus { id } => {
                 self.backend.send(Command::DeleteStatus { id });
+            }
+            Action::TranslateMessage {
+                chat,
+                message,
+                text,
+            } => {
+                // Asked once: the answer stays against the message, so a
+                // second tap shows it again instead of translating again.
+                if !self.translations.contains_key(&message) {
+                    self.translations
+                        .insert(message.clone(), crate::model::Translation::Asked);
+                    self.backend.send(Command::TranslateMessage {
+                        chat,
+                        message,
+                        text,
+                    });
+                }
             }
             Action::LikeStatus {
                 id,

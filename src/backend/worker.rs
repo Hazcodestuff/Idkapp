@@ -386,6 +386,8 @@ fn failure_text(locale: crate::i18n::Locale, failure: &str) -> String {
 const ATTACHMENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// A GIPHY request or GIF thumbnail download must finish within this time.
 const GIF_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a translation may take before it counts as failed.
+const TRANSLATE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The slowest transfer the deadline allows for beyond that: 128 KiB/s, so a
 /// 2 GiB video still has over four hours.
 const ATTACHMENT_SLOWEST_RATE: u64 = 128 * 1024;
@@ -8457,6 +8459,25 @@ impl Worker {
             Command::ReplyToStatus { id, sender, text } => {
                 self.reply_to_status(id, sender, text)
             }
+            Command::TranslateMessage {
+                chat,
+                message,
+                text,
+            } => self.translate_message(chat, message, text),
+            Command::Translated {
+                session,
+                chat,
+                message,
+                translated,
+            } => {
+                if session == self.account_session {
+                    self.emit(Event::Translated {
+                        chat,
+                        message,
+                        translated,
+                    });
+                }
+            }
             Command::LikeStatus {
                 id,
                 sender,
@@ -13836,6 +13857,28 @@ impl Worker {
         });
     }
 
+    /// Asks the translator for `text` in English, for `message`. The answer
+    /// comes back as a command, so a slow request never holds the worker.
+    fn translate_message(&mut self, chat: ChatId, message: String, text: String) {
+        let commands = self.commands.clone();
+        let session = self.account_session;
+        let locale = self.locale;
+        tokio::spawn(async move {
+            let translated =
+                tokio::task::spawn_blocking(move || translate_to_english(&text, locale))
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(crate::i18n::gettext(locale, "The translation failed").into_owned())
+                    });
+            let _ = commands.send(Command::Translated {
+                session,
+                chat,
+                message,
+                translated,
+            });
+        });
+    }
+
     /// Dispatches a sticker with its explicit quote and returns both on refusal.
     fn send_sticker(
         &mut self,
@@ -16019,6 +16062,58 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
         mime: "image/webp".to_owned(),
         file_name: None,
     })
+}
+
+/// Asks Google's free translate endpoint for `text` in English, with no key.
+/// Only the words go: the request names no chat, no sender and no account, and
+/// the words are never logged. `Ok(None)` means the text was already English.
+fn translate_to_english(
+    text: &str,
+    locale: crate::i18n::Locale,
+) -> Result<Option<String>, String> {
+    let url = format!(
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q={}",
+        percent_encode(text)
+    );
+    let body = match crate::proxy::agent()
+        .get(&url)
+        .config()
+        .timeout_global(Some(TRANSLATE_TIMEOUT))
+        .build()
+        .call()
+    {
+        Ok(mut response) => response.body_mut().read_to_string().map_err(|error| {
+            crate::i18n::gettext(locale, "The translation could not be read: {error}")
+                .replace("{error}", &error.to_string())
+        })?,
+        Err(error) => {
+            return Err(
+                crate::i18n::gettext(locale, "Could not reach the translator: {error}")
+                    .replace("{error}", &error.to_string()),
+            );
+        }
+    };
+    let json: serde_json::Value = serde_json::from_str(&body).map_err(|_| {
+        crate::i18n::gettext(locale, "The translator's answer could not be read").into_owned()
+    })?;
+    // The endpoint names the language it read, so a message already in
+    // English says so instead of repeating itself.
+    if json.get(2).and_then(|value| value.as_str()) == Some("en") {
+        return Ok(None);
+    }
+    let mut out = String::new();
+    if let Some(pieces) = json.get(0).and_then(|value| value.as_array()) {
+        for piece in pieces {
+            if let Some(part) = piece.get(0).and_then(|value| value.as_str()) {
+                out.push_str(part);
+            }
+        }
+    }
+    let out = out.trim();
+    if out.is_empty() {
+        return Err(crate::i18n::gettext(locale, "The translator sent nothing back").into_owned());
+    }
+    Ok(Some(out.to_owned()))
 }
 
 fn percent_encode(text: &str) -> String {

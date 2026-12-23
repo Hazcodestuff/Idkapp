@@ -671,6 +671,21 @@ pub enum Command {
         /// True fills the heart, false takes it back.
         liking: bool,
     },
+    /// Asks a translator for `text` in English, for `message`. Only the
+    /// message's own words go; nothing about the chat goes with them.
+    TranslateMessage {
+        chat: ChatId,
+        message: String,
+        text: String,
+    },
+    /// Internal: the translation of `message` is back, or `translated` says
+    /// why there is none.
+    Translated {
+        session: u64,
+        chat: ChatId,
+        message: String,
+        translated: Result<Option<String>, String>,
+    },
     /// Internal: the like on status `id` went out, or `error` says why not.
     StatusLiked {
         session: u64,
@@ -1839,6 +1854,13 @@ pub enum Event {
     StatusFailed {
         attempt: u64,
         error: String,
+    },
+    /// A message's translation arrived: `Ok(Some(text))` to show under it,
+    /// `Ok(None)` when it was already English, and `Err` with what to say.
+    Translated {
+        chat: ChatId,
+        message: String,
+        translated: Result<Option<String>, String>,
     },
     /// A status the person liked or unliked, so the heart shows the truth.
     StatusLiked {
