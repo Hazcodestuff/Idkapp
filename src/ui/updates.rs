@@ -137,6 +137,26 @@ pub fn grouped(statuses: &[StatusUpdate]) -> Vec<Group> {
     groups
 }
 
+/// The posters the list shows, in the order it shows them: the live runs
+/// first, then the kept ones. One poster appears once, wherever their first
+/// run is.
+pub fn senders(statuses: &[StatusUpdate], keep: bool) -> Vec<ChatId> {
+    let mut senders: Vec<ChatId> = Vec::new();
+    for group in grouped(statuses) {
+        if !senders.contains(&group.sender) {
+            senders.push(group.sender);
+        }
+    }
+    if keep {
+        for group in past(statuses) {
+            if !senders.contains(&group.sender) {
+                senders.push(group.sender);
+            }
+        }
+    }
+    senders
+}
+
 /// Stable id of a poster's row, for tests.
 /// The kept posts that are no longer live, or that their poster took back,
 /// grouped by poster for the Past updates section: the newest run first, and
@@ -367,18 +387,15 @@ fn row(
         &group.sender,
         picture.as_deref(),
     );
-    // The ring stands clear of the picture, inside the row's highlight.
-    ui.painter().circle_stroke(
+    // The ring stands clear of the picture, inside the row's highlight, in
+    // one segment per post, so a glance shows how many there are.
+    ring(
+        ui,
+        &palette,
         avatar_rect.center(),
         layout::AVATAR / 2.0 + RING_GAP + RING_WIDTH / 2.0,
-        (
-            RING_WIDTH,
-            if unseen {
-                palette.accent
-            } else {
-                palette.outline
-            },
-        ),
+        group.statuses.len(),
+        unseen,
     );
     let left = rect.left() + layout::TEXT_LEFT;
     let right = rect.right() - layout::RIGHT_INSET;
@@ -421,6 +438,48 @@ fn row(
 /// The ring around a poster's picture: its width, and its gap to the picture.
 const RING_WIDTH: f32 = 2.0;
 const RING_GAP: f32 = 2.0;
+
+/// Draws the ring around a poster's picture as one arc per post, starting at
+/// the top and going clockwise, with a gap between them. One post keeps the
+/// whole circle it always had.
+fn ring(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    center: egui::Pos2,
+    radius: f32,
+    posts: usize,
+    unseen: bool,
+) {
+    let colour = if unseen {
+        palette.accent
+    } else {
+        palette.outline
+    };
+    let stroke = (RING_WIDTH, colour);
+    if posts <= 1 {
+        ui.painter().circle_stroke(center, radius, stroke);
+        return;
+    }
+    let count = posts as f32;
+    let full = std::f32::consts::TAU;
+    let span = full / count;
+    // A visible break without eating the segment: never more than a quarter
+    // of it, and never more than a comfortable eighth of a radian.
+    let gap = (span * 0.25).min(0.18);
+    for post in 0..posts {
+        let start = -std::f32::consts::FRAC_PI_2 + post as f32 * span + gap / 2.0;
+        let end = start + span - gap;
+        let steps = (((end - start) * 10.0).ceil() as usize).max(2);
+        let points: Vec<egui::Pos2> = (0..=steps)
+            .map(|step| {
+                let angle = start + (end - start) * (step as f32 / steps as f32);
+                center + vec2(angle.cos(), angle.sin()) * radius
+            })
+            .collect();
+        ui.painter()
+            .add(egui::Shape::line(points, egui::Stroke::new(RING_WIDTH, colour)));
+    }
+}
 
 /// The pane beside the list: the viewer, the composer, or what Updates is.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
@@ -686,6 +745,31 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         {
             actions.push(Action::NextStatus);
         }
+        // Up and down step between people, as the phone's do: left and right
+        // stay inside one person's posts.
+        let people = senders(&app.statuses, app.settings.keep_statuses);
+        if let Some(here) = people.iter().position(|sender| sender == &group.sender) {
+            if here > 0
+                && arrow(
+                    ui,
+                    pos2(card.center().x, card.top() + inset),
+                    Icon::ChevronUp,
+                    gettext(locale, "Previous person").as_ref(),
+                )
+            {
+                actions.push(Action::PreviousStatusSender);
+            }
+            if here + 1 < people.len()
+                && arrow(
+                    ui,
+                    pos2(card.center().x, card.bottom() - inset),
+                    Icon::ChevronDown,
+                    gettext(locale, "Next person").as_ref(),
+                )
+            {
+                actions.push(Action::NextStatusSender);
+            }
+        }
         if replyable {
             ui.add_space(GAP);
             reply_bar(app, ui, &status);
@@ -699,6 +783,12 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         }
         if ui.input(|input| input.key_pressed(Key::ArrowLeft)) && index > 0 {
             actions.push(Action::PreviousStatus);
+        }
+        if ui.input(|input| input.key_pressed(Key::ArrowDown)) {
+            actions.push(Action::NextStatusSender);
+        }
+        if ui.input(|input| input.key_pressed(Key::ArrowUp)) {
+            actions.push(Action::PreviousStatusSender);
         }
     }
     app.actions.extend(actions);
