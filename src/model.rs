@@ -3139,6 +3139,8 @@ pub enum Action {
     LikeStatus {
         id: String,
         sender: ChatId,
+        /// True fills the heart, false takes the like back.
+        liking: bool,
     },
     /// Opens the status composer with a message from a chat already in it,
     /// for the person to post as their own status. Nothing is posted here.

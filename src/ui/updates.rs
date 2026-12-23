@@ -878,10 +878,21 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                     let heart = gettext(locale, "Like this status").into_owned();
                     if liked {
                         // A whole red heart: the outline icon cannot show a
-                        // fill, so this one is drawn.
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(HEART_SIZE), Sense::hover());
+                        // fill, so this one is drawn. Tapping it takes the
+                        // like back, the way a second tap does on the phone.
+                        let unlike = gettext(locale, "Take the like back").into_owned();
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::splat(HEART_SIZE),
+                            Sense::click(),
+                        );
                         filled_heart(ui.painter(), rect.center(), HEART_SIZE, palette.accent);
+                        if response.on_hover_text(unlike.as_str()).clicked() {
+                            app.actions.push(Action::LikeStatus {
+                                id: status.id.clone(),
+                                sender: status.sender.clone(),
+                                liking: false,
+                            });
+                        }
                     } else if theme::icon_button(
                         ui,
                         Icon::Heart,
@@ -895,6 +906,7 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                         app.actions.push(Action::LikeStatus {
                             id: status.id.clone(),
                             sender: status.sender.clone(),
+                            liking: true,
                         });
                     }
                     // A reply can carry a picture or a sticker too, through
