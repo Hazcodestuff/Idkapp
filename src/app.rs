@@ -6487,6 +6487,15 @@ impl App {
     fn set_open_chat(&mut self, id: Option<ChatId>) {
         if self.open_chat != id {
             self.close_info();
+            // A sticker's sound belongs to the chat it plays in, so leaving
+            // that chat stops it. A voice note still carries on, as it always
+            // has: the reader chose to listen to it.
+            let playing = self.player.current().map(str::to_owned);
+            if playing.is_some_and(|message| self.voice_is_sticker(&message)) {
+                self.player.stop();
+                self.voice_chat = None;
+                self.voice_wanted = None;
+            }
         }
         self.open_chat = id;
     }
@@ -9192,6 +9201,14 @@ impl App {
                 // chat, and over the next picture opened from the strip.
                 self.video.stop();
                 self.video.set_expanded(false);
+                // A sticker's sound played from the large view belongs to it,
+                // and goes with it.
+                let playing = self.player.current().map(str::to_owned);
+                if playing.is_some_and(|message| self.voice_is_sticker(&message)) {
+                    self.player.stop();
+                    self.voice_chat = None;
+                    self.voice_wanted = None;
+                }
                 self.image_preview = None;
                 self.viewer_media.clear();
                 self.viewer_media_chat = None;
