@@ -1466,6 +1466,7 @@ pub async fn run(
         interactive_sending: HashMap::new(),
         awaiting_ack: HashMap::new(),
         status_like_acks: HashMap::new(),
+        scheduled_sending: HashMap::new(),
         send_turns: HashMap::new(),
         receipts_watch: None,
         receipts_pruned: Instant::now(),
@@ -1962,6 +1963,9 @@ struct Worker {
     /// the status it likes, and when it was sent. A like is never shown as
     /// taken before that answer.
     status_like_acks: HashMap<String, (String, i64, bool)>,
+    /// The message each scheduled send made, so its answer can clear the
+    /// row it came from or put it back on the list.
+    scheduled_sending: HashMap<String, String>,
     /// Per chat, resolved when the attachment queued last has gone out.
     send_turns: HashMap<ChatId, oneshot::Receiver<()>>,
     /// The group message whose "Message info" is open.
@@ -10423,6 +10427,19 @@ impl Worker {
                 }
             }
             Command::Sent { chat, id, error } => {
+                // A scheduled message's fate is its row's: gone once it is
+                // out, waiting where he left it when it is not.
+                if let Some(scheduled) = self.scheduled_sending.remove(&id) {
+                    match error {
+                        Some(_) => {
+                            let _ = self.archive.mark_scheduled_held(&scheduled);
+                        }
+                        None => {
+                            let _ = self.archive.remove_scheduled(&scheduled);
+                        }
+                    }
+                    self.emit_scheduled();
+                }
                 let completed = self.interactive_sending.iter().find_map(
                     |((pending_chat, source), pending_id)| {
                         (pending_chat == &chat && pending_id == &id).then(|| source.clone())
@@ -11181,6 +11198,7 @@ impl Worker {
             due_at,
             missed: false,
             held: false,
+            sending: false,
         };
         if let Err(error) = self.archive.schedule_message(&message) {
             eprintln!("scheduled message not stored: {error}");
@@ -11239,6 +11257,7 @@ impl Worker {
         if due.is_empty() {
             return;
         }
+        let _ = self.archive.reset_scheduled_sending();
         // A link that is down cannot carry the message. It stays on the list
         // marked held, with its words, rather than landing in the chat as a
         // failed bubble he would have to clean up.
@@ -11266,11 +11285,22 @@ impl Worker {
                 changed = true;
                 continue;
             }
-            if let Err(error) = self.archive.remove_scheduled(&message.id) {
-                eprintln!("scheduled message not cleared: {error}");
+            // The row stays until the send answers, so a message that could
+            // not go out is still where he left it.
+            if let Err(error) = self.archive.mark_scheduled_sending(&message.id) {
+                eprintln!("scheduled message not marked sending: {error}");
                 continue;
             }
-            self.send_text(message.chat, message.text, None, Vec::new(), None);
+            match self.send_text(message.chat, message.text, None, Vec::new(), None) {
+                Some(row) => {
+                    self.scheduled_sending.insert(row, message.id);
+                }
+                None => {
+                    // Refused outright: nothing left the device, so the words
+                    // wait on the list rather than as a failed bubble.
+                    let _ = self.archive.mark_scheduled_held(&message.id);
+                }
+            }
             changed = true;
         }
         if changed {
@@ -11293,18 +11323,18 @@ impl Worker {
         quoting: Option<crate::model::ReplyTarget>,
         mentions: Vec<String>,
         preview: Option<crate::model::ComposedPreview>,
-    ) {
+    ) -> Option<String> {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(context), Some(shown)),
             Ok(None) => (None, None),
             Err(reason) => {
                 self.refuse(chat, quoting, Unsent::Text(text), reason);
-                return;
+                return None;
             }
         };
         let (Some(client), Some(jid)) = (self.connected_client(), Self::jid_of(&chat)) else {
             self.refuse(chat, quoting, Unsent::Text(text), Refusal::Offline);
-            return;
+            return None;
         };
         let mut mentions = mentions;
         if self.wants_mention_all(&chat, &text) {
@@ -11340,11 +11370,12 @@ impl Worker {
             self.commands.clone(),
             chat,
             jid,
-            id,
+            id.clone(),
             message,
             expiration,
             None,
         ));
+        Some(id)
     }
 
     /// Builds the outgoing body, its stored content and thumbnail. A preview

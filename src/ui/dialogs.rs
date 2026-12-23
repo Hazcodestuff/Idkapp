@@ -1120,7 +1120,14 @@ fn scheduled_messages(app: &mut App, ui: &mut egui::Ui) {
                     palette.secondary,
                 );
                 let when = crate::util::moment_stamp(locale, message.due_at);
-                if message.missed {
+                if message.sending {
+                    theme::text(
+                        ui,
+                        gettext(locale, "On its way").into_owned(),
+                        theme::regular(12.0),
+                        palette.dim,
+                    );
+                } else if message.missed {
                     theme::text(
                         ui,
                         gettext(locale, "Missed its time: {when}").replace("{when}", &when),

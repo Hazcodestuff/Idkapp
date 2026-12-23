@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     due_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     missed INTEGER NOT NULL DEFAULT 0,
-    held INTEGER NOT NULL DEFAULT 0
+    held INTEGER NOT NULL DEFAULT 0,
+    sending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS scheduled_messages_by_due ON scheduled_messages (due_at);
 ";
@@ -44,7 +45,7 @@ impl Archive {
     /// Everything waiting, soonest first, missed ones included.
     pub fn scheduled(&self) -> Result<Vec<ScheduledMessage>> {
         let mut statement = self.connection.prepare(
-            "SELECT id, chat, text, due_at, missed, held FROM scheduled_messages
+            "SELECT id, chat, text, due_at, missed, held, sending FROM scheduled_messages
              ORDER BY due_at",
         )?;
         let rows = statement.query_map([], |row| {
@@ -55,6 +56,7 @@ impl Archive {
                 due_at: row.get(3)?,
                 missed: row.get::<_, i64>(4)? != 0,
                 held: row.get::<_, i64>(5)? != 0,
+                sending: row.get::<_, i64>(6)? != 0,
             })
         })?;
         rows.collect()
@@ -65,7 +67,7 @@ impl Archive {
         Ok(self
             .scheduled()?
             .into_iter()
-            .filter(|message| !message.missed && !message.held && message.due_at <= now)
+            .filter(|message| !message.missed && !message.held && !message.sending && message.due_at <= now)
             .collect())
     }
 
@@ -73,7 +75,7 @@ impl Archive {
     /// pending again once it has a time ahead of it.
     pub fn reschedule(&self, id: &str, text: &str, due_at: i64) -> Result<()> {
         self.connection.execute(
-            "UPDATE scheduled_messages SET text = ?2, due_at = ?3, missed = 0, held = 0 WHERE id = ?1",
+            "UPDATE scheduled_messages SET text = ?2, due_at = ?3, missed = 0, held = 0, sending = 0 WHERE id = ?1",
             params![id, text, due_at],
         )?;
         Ok(())
@@ -91,9 +93,27 @@ impl Archive {
     /// It stays on the list, with its words, until he sends it or drops it.
     pub fn mark_scheduled_held(&self, id: &str) -> Result<()> {
         self.connection.execute(
-            "UPDATE scheduled_messages SET held = 1 WHERE id = ?1",
+            "UPDATE scheduled_messages SET held = 1, sending = 0 WHERE id = ?1",
             params![id],
         )?;
+        Ok(())
+    }
+
+    /// Marks one as on its way to the server. It leaves the due list until
+    /// the send answers, so a slow send is not sent twice.
+    pub fn mark_scheduled_sending(&self, id: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE scheduled_messages SET sending = 1 WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    /// Puts every in-flight row back in the queue: a send still in flight when
+    /// the app stopped never happened, so its words are still his to send.
+    pub fn reset_scheduled_sending(&self) -> Result<()> {
+        self.connection
+            .execute("UPDATE scheduled_messages SET sending = 0 WHERE sending = 1", [])?;
         Ok(())
     }
 
@@ -101,7 +121,7 @@ impl Archive {
     /// until the person sends it or drops it.
     pub fn mark_scheduled_missed(&self, id: &str) -> Result<()> {
         self.connection.execute(
-            "UPDATE scheduled_messages SET missed = 1 WHERE id = ?1",
+            "UPDATE scheduled_messages SET missed = 1, sending = 0 WHERE id = ?1",
             params![id],
         )?;
         Ok(())

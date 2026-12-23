@@ -2812,6 +2812,9 @@ pub struct ScheduledMessage {
     /// Its time came while the link was down. Nothing is dropped into a chat
     /// that could not carry it: it waits on the list for him to send it.
     pub held: bool,
+    /// It is on its way to the server right now, and waits for the answer.
+    #[serde(default)]
+    pub sending: bool,
 }
 
 /// How late a scheduled message may go and still count as on time: a few
