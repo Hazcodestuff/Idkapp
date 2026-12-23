@@ -1502,7 +1502,14 @@ impl Content {
     /// Whether [`Self::summary`] starts with a content label such as "Photo"
     /// rather than the message's own text.
     pub fn labelled(&self) -> bool {
-        !matches!(self, Self::Text { .. } | Self::Interactive { .. })
+        match self {
+            // A deleted message that kept its copy is labelled as that copy
+            // would be, so a reply's quote shows the message's own text.
+            Self::Revoked {
+                recovered: Some(content),
+            } => content.labelled(),
+            _ => !matches!(self, Self::Text { .. } | Self::Interactive { .. }),
+        }
     }
 
     /// [`Self::summary`] with its content label in `locale`.

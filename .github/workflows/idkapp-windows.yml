@@ -68,6 +68,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: idkapp-build
+          # Pin the tag to the commit that was built, so the release's source
+          # archives carry the same code as the zips.
+          target_commitish: ${{ github.sha }}
           name: Idkapp Windows build
           prerelease: true
           body: |

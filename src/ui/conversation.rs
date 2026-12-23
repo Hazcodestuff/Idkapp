@@ -5082,10 +5082,8 @@ fn reaction_affordance(
     let response = ui.interact(rect, bubble.id.with("react"), Sense::CLICK);
     // Reply sits one step further out, where the chat accepts messages.
     let can_reply = view.chat.can_send()
-        && !matches!(
-            message.content,
-            Content::Revoked { .. } | Content::PhoneOnly { .. }
-        );
+        && self::can_reply(&message.content)
+        && !matches!(message.content, Content::PhoneOnly { .. });
     let step = REACTION_AFFORDANCE_SIZE + 4.0;
     let outward = if rect.center().x < bubble.rect.center().x {
         -step
@@ -8665,7 +8663,13 @@ fn menu_first_item_id(chat: &str, message: &str) -> egui::Id {
 /// Whether the message menu offers Reply. A call in the chat is a record,
 /// with its own menu and no replies.
 pub(crate) fn can_reply(content: &Content) -> bool {
-    !matches!(content, Content::Revoked { .. } | Content::Call { .. })
+    match content {
+        // A deleted message this build kept a copy of stays replyable: the
+        // quote carries what it said, not the placeholder.
+        Content::Revoked { recovered } => recovered.is_some(),
+        Content::Call { .. } => false,
+        _ => true,
+    }
 }
 
 /// The message menu's Forward: the forward dialog for this one message.

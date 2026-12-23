@@ -10786,7 +10786,13 @@ impl Worker {
             .message(source, id)
             .map_err(|_| unavailable)?
             .ok_or(unavailable)?;
-        if matches!(row.content, Content::Revoked { .. }) {
+        // A deleted message is quotable only when this build kept a copy of
+        // what it said, and then the quote is built from its original
+        // protobuf, which the kept copy kept with it. The recipient's client
+        // shows that as a deleted message; that is WhatsApp's copy, not ours.
+        if let Content::Revoked { recovered } = &row.content
+            && recovered.is_none()
+        {
             return Err(unavailable);
         }
         let raw = self.archive.raw(source, id).map_err(|_| unavailable)?;
