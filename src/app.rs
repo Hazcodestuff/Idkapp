@@ -4883,6 +4883,17 @@ impl App {
                     }
                 }
             }
+            Event::EditHistory {
+                chat,
+                message,
+                versions,
+            } => {
+                self.dialog = Some(Dialog::EditHistory {
+                    chat,
+                    message,
+                    versions,
+                });
+            }
             Event::MessageUpdated(message) => {
                 let message = *message;
                 // The starred panel holds its own copy. An edit has to
@@ -9164,6 +9175,9 @@ impl App {
                 } else {
                     self.reply_when_loaded = None;
                 }
+            }
+            Action::ShowEditHistory { chat, message } => {
+                self.backend.send(Command::EditHistory { chat, id: message });
             }
             Action::ReplyPrivately { chat, message } => {
                 if self.open_chat.as_deref() != Some(chat.as_str())

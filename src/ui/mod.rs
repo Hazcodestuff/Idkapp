@@ -10,6 +10,7 @@ pub mod chats;
 pub mod communities;
 pub mod conversation;
 pub mod dialogs;
+pub mod edit_history;
 pub(crate) mod focus;
 mod glass;
 pub mod image_editor;

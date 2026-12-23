@@ -2639,6 +2639,48 @@ impl Worker {
         revoked
     }
 
+    /// Reads what an edited message said before its current text: the
+    /// original from the message's own protobuf, which an edit never
+    /// replaces, then each version an edit replaced since this build kept
+    /// them. Local only; nothing is asked of WhatsApp.
+    fn edit_history(&mut self, chat: &str, id: &str) {
+        let current = self.archive.message(chat, id).ok().flatten();
+        let mut versions: Vec<crate::model::EditVersion> = Vec::new();
+        if let Ok(Some(raw)) = self.archive.raw(chat, id)
+            && let Ok(message) = wa::Message::decode_from_slice(&raw)
+            && let Some(content) = classify(&message)
+        {
+            versions.push(crate::model::EditVersion {
+                at: None,
+                content,
+            });
+        }
+        if let Ok(kept) = self.archive.edits(chat, id) {
+            versions.extend(kept.into_iter().map(|(at, content)| {
+                crate::model::EditVersion {
+                    at: Some(at),
+                    content,
+                }
+            }));
+        }
+        // The same version can arrive twice, from the protobuf and from an
+        // edit recorded before it, and the current text is not an earlier one.
+        let current = current.map(|message| message.content);
+        let mut seen: Vec<crate::model::Content> = Vec::new();
+        versions.retain(|version| {
+            if current.as_ref() == Some(&version.content) || seen.contains(&version.content) {
+                return false;
+            }
+            seen.push(version.content.clone());
+            true
+        });
+        self.emit(Event::EditHistory {
+            chat: chat.to_owned(),
+            message: id.to_owned(),
+            versions,
+        });
+    }
+
     /// [`confirmed_download`], and a file whose message was deleted or
     /// revoked while it transferred leaves the media cache: nothing would
     /// point at it any more.
@@ -8696,6 +8738,7 @@ impl Worker {
             Command::SetKeepChatsArchived(keep) => self.keep_chats_archived = keep,
             Command::SetRecoverDeleted(recover) => self.recover_deleted = recover,
             Command::SetStatusKeep(keep) => self.status_keep = keep,
+            Command::EditHistory { chat, id } => self.edit_history(&chat, &id),
             Command::Resumed => self.resumed(),
             Command::SetChatSound { chat, sound } => {
                 let _ = self.archive.set_notification_sound(&chat, sound.as_ref());

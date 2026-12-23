@@ -462,6 +462,11 @@ pub enum Command {
         chat: ChatId,
         id: String,
     },
+    /// Reads the versions an edited message had before its current text.
+    EditHistory {
+        chat: ChatId,
+        id: String,
+    },
     /// Internal: WhatsApp accepted our revoke of `id`, so its cached `files`
     /// and original protobuf may go.
     RevokeAccepted {
@@ -1485,6 +1490,13 @@ pub enum Event {
         error: String,
     },
     MessageUpdated(Box<Message>),
+    /// What an edited message said before its current text, oldest first, for
+    /// the dialog that shows it.
+    EditHistory {
+        chat: ChatId,
+        message: String,
+        versions: Vec<crate::model::EditVersion>,
+    },
     ChatExportProgress {
         request: u64,
         counts: crate::archive::chat_export::Counts,

@@ -250,6 +250,20 @@ CREATE INDEX IF NOT EXISTS edit_ids_by_message ON edit_ids (chat, id);
 CREATE TRIGGER IF NOT EXISTS delete_edit_ids AFTER DELETE ON messages BEGIN
     DELETE FROM edit_ids WHERE chat = OLD.chat AND id = OLD.id;
 END;
+-- An edit replaces the content, and WhatsApp sends no earlier version with
+-- it. The fork keeps the version each edit replaces, so a message can still
+-- show what it said before. Position orders them as they arrived.
+CREATE TABLE IF NOT EXISTS message_edits (
+    chat TEXT NOT NULL,
+    id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (chat, id, position)
+);
+CREATE TRIGGER IF NOT EXISTS delete_message_edits AFTER DELETE ON messages BEGIN
+    DELETE FROM message_edits WHERE chat = OLD.chat AND id = OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS communities (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -3322,7 +3336,23 @@ impl Archive {
         content: &Content,
         mentions: &[crate::model::MentionRef],
     ) -> Result<bool> {
-        let changed = self.connection.execute(
+        let batch = Batch::begin(&self.connection)?;
+        // The version this edit replaces is kept first: WhatsApp sends only
+        // the newest text, so the earlier one would be lost with it.
+        if let Ok(Some(existing)) = self.message(chat, id) {
+            let previous = serde_json::to_string(&existing.content).unwrap_or_default();
+            if previous != serde_json::to_string(content).unwrap_or_default() {
+                batch.execute(
+                    "INSERT OR REPLACE INTO message_edits (chat, id, position, at, content)
+                     VALUES (?1, ?2,
+                             (SELECT COALESCE(MAX(position), 0) + 1
+                              FROM message_edits WHERE chat = ?1 AND id = ?2),
+                             ?3, ?4)",
+                    params![chat, id, crate::util::now(), previous],
+                )?;
+            }
+        }
+        let changed = batch.execute(
             "UPDATE messages SET content = ?3, mentions = ?4, edited = 1 WHERE chat = ?1 AND id = ?2",
             params![
                 chat,
@@ -3331,7 +3361,27 @@ impl Archive {
                 serde_json::to_string(mentions).unwrap_or_default(),
             ],
         )?;
+        batch.commit()?;
         Ok(changed > 0)
+    }
+
+    /// The versions an edited message had before its current content, oldest
+    /// first, each with the time of the edit that replaced it.
+    pub fn edits(&self, chat: &str, id: &str) -> Result<Vec<(i64, Content)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT at, content FROM message_edits WHERE chat = ?1 AND id = ?2 ORDER BY position",
+        )?;
+        let rows = statement.query_map(params![chat, id], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut edits = Vec::new();
+        for row in rows {
+            let (at, content) = row?;
+            if let Ok(content) = serde_json::from_str::<Content>(&content) {
+                edits.push((at, content));
+            }
+        }
+        Ok(edits)
     }
 
     /// Upserts a reaction, or removes it when the emoji is empty.
@@ -3674,7 +3724,7 @@ impl Archive {
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
+            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM message_edits; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
         )
     }
 }

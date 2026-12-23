@@ -8176,6 +8176,18 @@ fn context_menu(
         }
         actions.push(Action::Reply(message.id.clone()));
     }
+    if message.edited
+        && item(
+            ui,
+            Icon::Pencil,
+            &crate::i18n::gettext(view.locale, "Show original"),
+        )
+    {
+        actions.push(Action::ShowEditHistory {
+            chat: chat.clone(),
+            message: message.id.clone(),
+        });
+    }
     // From the starred list the source chat is not on screen, and the
     // private reply starts from the group the reader is looking at.
     if !matches!(origin, MenuOrigin::List)

@@ -659,6 +659,16 @@ pub struct Message {
     pub thumbnail: Option<Vec<u8>>,
 }
 
+/// One version of a message that was edited afterwards, as the archive kept
+/// it: the text or caption it had before an edit replaced it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EditVersion {
+    /// Unix seconds of the edit that replaced this version, or `None` for the
+    /// original, read back from the message's own protobuf.
+    pub at: Option<i64>,
+    pub content: Content,
+}
+
 /// Raw WhatsApp mention token and its canonical id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MentionRef {
@@ -2848,6 +2858,13 @@ pub enum Dialog {
         chat: ChatId,
         message: String,
     },
+    /// What an edited message said before its current text: the versions the
+    /// archive kept, oldest first. Read-only.
+    EditHistory {
+        chat: ChatId,
+        message: String,
+        versions: Vec<EditVersion>,
+    },
     /// Picks people to add to a group, with New group's check boxes.
     AddGroupMembers(ChatId),
     /// Confirms revoking a group's invite link for a new one.
@@ -3554,6 +3571,12 @@ pub enum Action {
     /// Marks a chat as a favorite, or removes the mark, here and on the phone.
     SetFavorite(ChatId, bool),
     ShowDialog(Dialog),
+    /// Asks the archive for what an edited message said before its current
+    /// text, and opens the dialog that shows it.
+    ShowEditHistory {
+        chat: ChatId,
+        message: String,
+    },
     CloseDialog,
     ToggleSidebar,
     SetChatFilter(ChatFilter),
