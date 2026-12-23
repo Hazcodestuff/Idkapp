@@ -331,13 +331,7 @@ fn row_summary(locale: Locale, group: &Group) -> String {
 /// One poster's row, laid out as a chat row is: their picture with a ring
 /// (the accent's while something is unseen), their name, what they posted,
 /// and when.
-fn row(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    group: &Group,
-    actions: &mut Vec<Action>,
-    kept: bool,
-) {
+fn row(app: &mut App, ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action>, kept: bool) {
     use super::chats::row_layout as layout;
     let palette = app.palette;
     let locale = app.locale;
@@ -714,9 +708,10 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         app.actions.push(Action::CloseStatusViewer);
     }
     if buttons.delete {
-        app.actions.push(Action::ShowDialog(Dialog::ConfirmDeleteStatus(
-            status.id.clone(),
-        )));
+        app.actions
+            .push(Action::ShowDialog(Dialog::ConfirmDeleteStatus(
+                status.id.clone(),
+            )));
     }
     // A live post from someone else can be answered while it is shown.
     let replyable = !status.from_me && status.is_live(crate::util::now());
@@ -865,10 +860,7 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                     .clicked();
                     // A post with a picture can be posted again as his own:
                     // the composer opens with it and he decides.
-                    if matches!(
-                        status.content,
-                        Content::Image { .. } | Content::Text { .. }
-                    ) {
+                    if matches!(status.content, Content::Image { .. } | Content::Text { .. }) {
                         let repost = gettext(locale, "Repost to my status").into_owned();
                         if theme::icon_button(
                             ui,
@@ -896,10 +888,8 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                         // fill, so this one is drawn. Tapping it takes the
                         // like back, the way a second tap does on the phone.
                         let unlike = gettext(locale, "Take the like back").into_owned();
-                        let (rect, response) = ui.allocate_exact_size(
-                            Vec2::splat(HEART_SIZE),
-                            Sense::click(),
-                        );
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::splat(HEART_SIZE), Sense::click());
                         filled_heart(ui.painter(), rect.center(), HEART_SIZE, palette.accent);
                         if response.on_hover_text(unlike.as_str()).clicked() {
                             app.actions.push(Action::LikeStatus {
@@ -924,83 +914,91 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                             liking: true,
                         });
                     }
-                    // A reply can carry a picture or a sticker too, through
-                    // the composer's own pickers: the paperclip picks a
-                    // picture, the smile opens emoji, GIFs and stickers.
-                    let picker_here = app.status_reply_picker.is_some();
-                    let smile = gettext(locale, "Emoji, GIFs, and stickers").into_owned();
-                    let smile_button = theme::icon_button(
-                        ui,
-                        Icon::Smile,
-                        18.0,
-                        if picker_here {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
-                        palette.text,
-                        smile.as_str(),
-                    );
-                    if smile_button.clicked() {
-                        app.picker_anchor = Some(smile_button.rect);
-                        app.status_reply_picker = Some(status.sender.clone());
-                        app.actions.push(Action::TogglePicker(PickerTab::Emoji));
-                    }
-                    // Tapping the paperclip with a picture already picked
-                    // drops it; the field then shows the reply's own hint.
-                    let attached = app.status_reply_media.is_some();
-                    let attach = gettext(locale, "Send a picture with this reply").into_owned();
-                    if theme::icon_button(
-                        ui,
-                        Icon::Paperclip,
-                        18.0,
-                        if attached {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
-                        palette.text,
-                        attach.as_str(),
-                    )
-                    .clicked()
-                    {
-                        app.actions.push(Action::AttachToStatus {
-                            sender: status.sender.clone(),
-                        });
-                    }
-                    // A picture picked for the reply shows as its name, so he
-                    // sees what will go with his words before sending it.
-                    let hint = app
-                        .status_reply_media
-                        .as_ref()
-                        .and_then(|path| path.file_name())
-                        .map_or_else(|| hint.clone(), |name| name.to_string_lossy().into_owned());
-                    // A reply can hold paragraphs: Shift+Enter starts a new
-                    // line, and Enter on its own sends, as the phone does.
-                    // `consume_key(NONE, Enter)` also takes Shift+Enter, so
-                    // the press is matched on its own modifiers: a shifted
-                    // one is left to the field, which starts the line.
-                    let reply_id = egui::Id::unique("status-reply");
-                    let typing = ui.memory(|memory| memory.has_focus(reply_id));
-                    let sent_by_key = typing
-                        && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
-                    if sent_by_key {
-                        go = true;
-                    }
-                    ui.add(
-                        egui::TextEdit::multiline(&mut app.status_reply)
-                            .id(reply_id)
-                            .desired_rows(1)
-                            .hint_text(
-                                egui::RichText::new(&hint)
-                                    .color(palette.dim)
-                                    .font(theme::regular(15.0)),
-                            )
-                            .font(theme::regular(15.0))
-                            .text_color(palette.text)
-                            .frame(egui::Frame::NONE)
-                            .desired_width(ui.available_width()),
-                    )
+                    // The picture and the smile sit to the left of the field, where a
+                    // hand looks for them, and the field takes the room that is left.
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        // Tapping the paperclip with a picture already picked
+                        // drops it; the field then shows the reply's own hint.
+                        let attached = app.status_reply_media.is_some();
+                        let attach = gettext(locale, "Send a picture with this reply").into_owned();
+                        if theme::icon_button(
+                            ui,
+                            Icon::Paperclip,
+                            18.0,
+                            if attached {
+                                palette.accent
+                            } else {
+                                palette.secondary
+                            },
+                            palette.text,
+                            attach.as_str(),
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::AttachToStatus {
+                                sender: status.sender.clone(),
+                            });
+                        }
+                        // A reply can carry a picture or a sticker too, through
+                        // the composer's own pickers: the paperclip picks a
+                        // picture, the smile opens emoji, GIFs and stickers.
+                        let picker_here = app.status_reply_picker.is_some();
+                        let smile = gettext(locale, "Emoji, GIFs, and stickers").into_owned();
+                        let smile_button = theme::icon_button(
+                            ui,
+                            Icon::Smile,
+                            18.0,
+                            if picker_here {
+                                palette.accent
+                            } else {
+                                palette.secondary
+                            },
+                            palette.text,
+                            smile.as_str(),
+                        );
+                        if smile_button.clicked() {
+                            app.picker_anchor = Some(smile_button.rect);
+                            app.status_reply_picker = Some(status.sender.clone());
+                            app.actions.push(Action::TogglePicker(PickerTab::Emoji));
+                        }
+                        // A picture picked for the reply shows as its name, so he
+                        // sees what will go with his words before sending it.
+                        let hint = app
+                            .status_reply_media
+                            .as_ref()
+                            .and_then(|path| path.file_name())
+                            .map_or_else(
+                                || hint.clone(),
+                                |name| name.to_string_lossy().into_owned(),
+                            );
+                        // A reply can hold paragraphs: Shift+Enter starts a new
+                        // line, and Enter on its own sends, as the phone does.
+                        // `consume_key(NONE, Enter)` also takes Shift+Enter, so
+                        // the press is matched on its own modifiers: a shifted
+                        // one is left to the field, which starts the line.
+                        let reply_id = egui::Id::unique("status-reply");
+                        let typing = ui.memory(|memory| memory.has_focus(reply_id));
+                        let sent_by_key = typing
+                            && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
+                        if sent_by_key {
+                            go = true;
+                        }
+                        ui.add(
+                            egui::TextEdit::multiline(&mut app.status_reply)
+                                .id(reply_id)
+                                .desired_rows(1)
+                                .hint_text(
+                                    egui::RichText::new(&hint)
+                                        .color(palette.dim)
+                                        .font(theme::regular(15.0)),
+                                )
+                                .font(theme::regular(15.0))
+                                .text_color(palette.text)
+                                .frame(egui::Frame::NONE)
+                                .desired_width(ui.available_width()),
+                        )
+                    })
+                    .inner
                 })
                 .inner
             })
