@@ -9,7 +9,7 @@ use egui::{Align, Color32, Frame, Key, Layout, Margin, Rect, RichText, Sense, Ve
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext};
-use crate::model::{Action, ChatId, Content, Dialog, STATUS_LIFE_SECS, StatusUpdate};
+use crate::model::{Action, ChatId, Content, Dialog, PickerTab, STATUS_LIFE_SECS, StatusUpdate};
 use crate::theme::{self, Icon, Palette};
 use crate::ui::widgets;
 
