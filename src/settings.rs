@@ -415,6 +415,11 @@ pub enum NotificationSound {
     Custom(std::path::PathBuf),
 }
 
+/// A setting that is on for a settings file written before it existed.
+fn sound_by_default() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -425,6 +430,9 @@ pub struct Settings {
     /// message's text to Google.
     #[serde(default)]
     pub translate_notice_shown: bool,
+    /// Whether a like that lands plays its short pop. On by default.
+    #[serde(default = "sound_by_default")]
+    pub like_sound: bool,
     pub theme: ThemeChoice,
     /// Whether a `"system"` theme is really Messages. The file says
     /// `"system"` for Messages, which releases before it read as Follow
@@ -701,6 +709,7 @@ impl Default for Settings {
         Self {
             version: SETTINGS_VERSION,
             translate_notice_shown: false,
+            like_sound: true,
             theme: ThemeChoice::System,
             messages_theme: false,
             font: FontChoice::System,
