@@ -973,7 +973,7 @@ fn schedule_message(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         ui,
         crate::i18n::gettext(
             locale,
-            "This sends your own words to {name} at the time you pick. Nothing sends while the app is closed: a message that misses its time is kept as missed instead of going out late.",
+            "This sends your own words to {name} at the time you pick. If the app is closed when the time comes, the message waits as missed rather than going out late, unless you are back within five minutes of its time.",
         )
         .replace("{name}", &name),
         theme::regular(13.0),
