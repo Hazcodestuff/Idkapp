@@ -972,6 +972,26 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                             app.status_reply_id = Some(status.id.clone());
                             app.actions.push(Action::TogglePicker(PickerTab::Emoji));
                         }
+                        // A sticker button beside the smile, opening the same
+                        // picker on its sticker tab.
+                        let sticker_button = theme::icon_button(
+                            ui,
+                            Icon::Sticker,
+                            18.0,
+                            if picker_here {
+                                palette.accent
+                            } else {
+                                palette.secondary
+                            },
+                            palette.text,
+                            gettext(locale, "Stickers").as_ref(),
+                        );
+                        if sticker_button.clicked() {
+                            app.picker_anchor = Some(sticker_button.rect);
+                            app.status_reply_picker = Some(status.sender.clone());
+                            app.status_reply_id = Some(status.id.clone());
+                            app.actions.push(Action::TogglePicker(PickerTab::Stickers));
+                        }
                         // A picture picked for the reply shows as its name, so he
                         // sees what will go with his words before sending it.
                         let hint = app

@@ -1859,6 +1859,29 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         }
                         app.actions.push(Action::TogglePicker(PickerTab::Emoji));
                     }
+                    // A sticker button of its own, beside the emoji one: it
+                    // opens the same picker on the sticker tab, for the tab he
+                    // reaches for most.
+                    ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
+                    let sticker = last_line(ui, line, |ui| theme::icon_button(
+                        ui,
+                        Icon::Sticker,
+                        22.0,
+                        if app.picker.is_some() {
+                            palette.accent
+                        } else {
+                            palette.secondary
+                        },
+                        palette.text,
+                        crate::i18n::gettext(app.locale, "Stickers").as_ref(),
+                    )).tab_stop(Stop::Emoji);
+                    if sticker.clicked() {
+                        if app.composer_tools_open {
+                            app.actions.push(Action::SetComposerTools(false));
+                        }
+                        app.picker_anchor = Some(sticker.rect);
+                        app.actions.push(Action::TogglePicker(PickerTab::Stickers));
+                    }
                     // The text follows the pair as closely as the emoji
                     // follows the plus (the field's own left margin included).
                     ui.add_space(COMPOSER_TEXT_GAP - ui.spacing().item_spacing.x - 8.0);
