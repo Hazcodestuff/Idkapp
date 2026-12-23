@@ -969,6 +969,7 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                         if smile_button.clicked() {
                             app.picker_anchor = Some(smile_button.rect);
                             app.status_reply_picker = Some(status.sender.clone());
+                            app.status_reply_id = Some(status.id.clone());
                             app.actions.push(Action::TogglePicker(PickerTab::Emoji));
                         }
                         // A picture picked for the reply shows as its name, so he

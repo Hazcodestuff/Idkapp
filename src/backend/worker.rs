@@ -8964,7 +8964,10 @@ impl Worker {
                 chat,
                 path,
                 quoting,
-            } => self.send_sticker(chat, path, quoting),
+            } => self.send_sticker(chat, path, quoting, None),
+            Command::ReplyToStatusSticker { id, sender, path } => {
+                self.reply_to_status_sticker(id, sender, path)
+            }
             Command::SaveSticker { path } => self.favorite_sticker(&path),
             Command::RemoveRecentSticker { path } => self.remove_recent_sticker(&path),
             Command::ForgetSticker { path } => self.unfavorite_sticker(&path),
@@ -9510,7 +9513,7 @@ impl Worker {
                 chat,
                 quoting,
             } => match (result, chat) {
-                (Ok(path), Some(chat)) => self.send_sticker(chat, path, quoting),
+                (Ok(path), Some(chat)) => self.send_sticker(chat, path, quoting, None),
                 (Ok(path), None) => {
                     self.favorite_sticker(&path);
                     self.emit(Event::Info(
@@ -13920,13 +13923,20 @@ impl Worker {
         chat: ChatId,
         path: PathBuf,
         quoting: Option<crate::model::ReplyTarget>,
+        status_quote: Option<(wa::ContextInfo, crate::model::Quoted)>,
     ) {
-        let quote = match self.quote_target(&chat, quoting.as_ref()) {
-            Ok(quote) => quote,
-            Err(reason) => {
-                self.refuse(chat, quoting, Unsent::Sticker, reason);
-                return;
-            }
+        // A sticker answering a status carries the post's quote, built from the
+        // post's own protobuf; every other sticker resolves what it replies to
+        // in the chat.
+        let quote = match status_quote {
+            Some(quote) => Some(quote),
+            None => match self.quote_target(&chat, quoting.as_ref()) {
+                Ok(quote) => quote,
+                Err(reason) => {
+                    self.refuse(chat, quoting, Unsent::Sticker, reason);
+                    return;
+                }
+            },
         };
         let Some(client) = self.connected_client() else {
             self.refuse(chat, quoting, Unsent::Sticker, Refusal::Offline);
