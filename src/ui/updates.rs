@@ -853,7 +853,10 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                     .clicked();
                     // A post with a picture can be posted again as his own:
                     // the composer opens with it and he decides.
-                    if matches!(status.content, Content::Image { .. }) {
+                    if matches!(
+                        status.content,
+                        Content::Image { .. } | Content::Text { .. }
+                    ) {
                         let repost = gettext(locale, "Repost to my status").into_owned();
                         if theme::icon_button(
                             ui,
@@ -1544,6 +1547,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                             actions.push(Action::PostStatusImage {
                                 path: path.clone(),
                                 caption,
+                                repost: app.status_repost,
                             });
                         }
                         ui.add(
@@ -1597,6 +1601,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                         actions.push(Action::PostStatusText {
                             text: app.status_text.trim().to_owned(),
                             background: app.status_background,
+                            repost: app.status_repost,
                         });
                     }
                     if theme::icon_button(
