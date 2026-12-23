@@ -1465,6 +1465,7 @@ pub async fn run(
         older_ids_match: false,
         interactive_sending: HashMap::new(),
         awaiting_ack: HashMap::new(),
+        status_like_acks: HashMap::new(),
         send_turns: HashMap::new(),
         receipts_watch: None,
         receipts_pruned: Instant::now(),
@@ -1954,6 +1955,9 @@ struct Worker {
     /// whose first ack's server time replaces their local stamp, and direct
     /// disappearing-timer changes, which are written only once accepted.
     awaiting_ack: HashMap<String, AwaitingAck>,
+    /// The stanza id of each status like still waiting for WhatsApp's answer,
+    /// and the status it likes. A like is never shown as taken before then.
+    status_like_acks: HashMap<String, String>,
     /// Per chat, resolved when the attachment queued last has gone out.
     send_turns: HashMap<ChatId, oneshot::Receiver<()>>,
     /// The group message whose "Message info" is open.
@@ -3183,6 +3187,21 @@ impl Worker {
     /// server time, a direct disappearing-timer change waiting for acceptance,
     /// or neither yet, held briefly in case the timer change names it.
     fn server_ack(&mut self, ack: &wa_events::ServerAck) {
+        // A status like is answered by the ack of its own stanza, and only
+        // that answer fills the heart.
+        if let Some(id) = self.status_like_acks.remove(&ack.id) {
+            match ack.error.as_deref() {
+                Some(error) => {
+                    log::warn!("WhatsApp refused a status like ({error})");
+                    self.emit(Event::Error(
+                        crate::i18n::gettext(self.locale, "WhatsApp did not take the like")
+                            .into_owned(),
+                    ));
+                }
+                None => self.emit(Event::StatusLiked { id }),
+            }
+            return;
+        }
         if ack.class.as_deref() != Some("message") {
             return;
         }
@@ -4338,6 +4357,7 @@ impl Worker {
         // Acks belong to the session that sent; the next one never answers.
         self.clear_timer_saving();
         self.awaiting_ack.clear();
+        self.status_like_acks.clear();
         self.early_acks.clear();
         if let Some(handle) = self.handle.take()
             && tokio::time::timeout(Duration::from_secs(5), handle.shutdown())
@@ -5723,6 +5743,7 @@ impl Worker {
         // cannot clear the saving state itself, so the interface drops that
         // with the rest of the account's state on logout.
         self.awaiting_ack.clear();
+        self.status_like_acks.clear();
         self.early_acks.clear();
         self.account_session = self.account_session.wrapping_add(1);
         self.group_pictures_sent.clear();
@@ -8421,6 +8442,17 @@ impl Worker {
                 self.reply_to_status(id, sender, text)
             }
             Command::LikeStatus { id, sender } => self.like_status(id, sender),
+            Command::StatusLikeSent { session, id, sent } => {
+                if session == self.account_session {
+                    match sent {
+                        Ok(stanza) => {
+                            // Sent is not landed: the heart waits for the ack.
+                            self.status_like_acks.insert(stanza, id);
+                        }
+                        Err(error) => self.emit(Event::Error(error)),
+                    }
+                }
+            }
             Command::StatusLiked { session, id, error } => {
                 if session == self.account_session {
                     self.status_liked(id, error);
@@ -23210,6 +23242,7 @@ mod receipt_tests {
             older_ids_match: false,
             interactive_sending: HashMap::new(),
             awaiting_ack: HashMap::new(),
+        status_like_acks: HashMap::new(),
             send_turns: HashMap::new(),
             receipts_watch: None,
             receipts_pruned: Instant::now(),

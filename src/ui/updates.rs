@@ -839,24 +839,26 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                         send.as_str(),
                     )
                     .clicked();
-                    // The heart fills once WhatsApp has taken the like, so a
-                    // tap that failed does not look like one that landed.
+                    // The heart fills only once WhatsApp has acknowledged the
+                    // like itself, so a tap that went nowhere does not look
+                    // like one that landed.
                     let liked = app.status_likes.contains(&status.id);
                     let heart = gettext(locale, "Like this status").into_owned();
-                    if theme::icon_button(
+                    if liked {
+                        // A whole red heart: the outline icon cannot show a
+                        // fill, so this one is drawn.
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(HEART_SIZE), Sense::hover());
+                        filled_heart(ui.painter(), rect.center(), HEART_SIZE, palette.accent);
+                    } else if theme::icon_button(
                         ui,
                         Icon::Heart,
                         18.0,
-                        if liked {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
+                        palette.secondary,
                         palette.accent,
                         heart.as_str(),
                     )
                     .clicked()
-                        && !liked
                     {
                         app.actions.push(Action::LikeStatus {
                             id: status.id.clone(),
@@ -898,6 +900,28 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
             text: app.status_reply.clone(),
         });
     }
+}
+
+/// The side of the like's heart, taken or not.
+const HEART_SIZE: f32 = 22.0;
+
+/// A heart filled with `colour`: two lobes and a point, drawn rather than
+/// tinted, because the outline icon cannot show a fill.
+fn filled_heart(painter: &egui::Painter, center: egui::Pos2, size: f32, colour: Color32) {
+    let half = size / 2.0;
+    let lobe = half * 0.52;
+    let top = center.y - half * 0.42;
+    painter.circle_filled(pos2(center.x - lobe * 0.72, top), lobe, colour);
+    painter.circle_filled(pos2(center.x + lobe * 0.72, top), lobe, colour);
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            pos2(center.x - lobe * 1.72, top + lobe * 0.35),
+            pos2(center.x + lobe * 1.72, top + lobe * 0.35),
+            pos2(center.x, center.y + half * 0.92),
+        ],
+        colour,
+        egui::Stroke::NONE,
+    ));
 }
 
 /// The round buttons on a card's edges that step through a run.
