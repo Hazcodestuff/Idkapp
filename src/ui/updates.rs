@@ -839,6 +839,26 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                         send.as_str(),
                     )
                     .clicked();
+                    // A post with a picture can be posted again as his own:
+                    // the composer opens with it and he decides.
+                    if matches!(status.content, Content::Image { .. }) {
+                        let repost = gettext(locale, "Repost to my status").into_owned();
+                        if theme::icon_button(
+                            ui,
+                            Icon::Forward,
+                            18.0,
+                            palette.secondary,
+                            palette.text,
+                            repost.as_str(),
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::RepostStatus {
+                                id: status.id.clone(),
+                                sender: status.sender.clone(),
+                            });
+                        }
+                    }
                     // The heart fills only once WhatsApp has acknowledged the
                     // like itself, so a tap that went nowhere does not look
                     // like one that landed.

@@ -3141,6 +3141,12 @@ pub enum Action {
         chat: ChatId,
         message: String,
     },
+    /// Opens the status composer with another person's post in it, for the
+    /// person to post as their own. Nothing is posted here.
+    RepostStatus {
+        id: String,
+        sender: ChatId,
+    },
     /// Answers the ringing incoming call.
     AnswerCall,
     /// Declines the ringing incoming call.
