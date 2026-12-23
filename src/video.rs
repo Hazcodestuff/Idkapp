@@ -666,6 +666,10 @@ impl Session {
     }
 }
 
+/// How close to its end a video counts as watched through, so it starts
+/// over instead of resuming a last second.
+const RESUME_TAIL: Duration = Duration::from_millis(1500);
+
 /// Plays one video at a time inside its message.
 pub struct Player {
     waker: Waker,
@@ -681,6 +685,9 @@ pub struct Player {
     side: u32,
     /// Playback speed, kept from one video to the next.
     speed: f32,
+    /// Where each video was left, by its message, so opening it again carries
+    /// on instead of starting over. A video watched to its end is not kept.
+    positions: std::collections::HashMap<String, Duration>,
 }
 
 impl Player {
@@ -701,6 +708,7 @@ impl Player {
             seen: Cell::new(Instant::now()),
             side: MAX_SIDE,
             speed: 1.0,
+            positions: std::collections::HashMap::new(),
         }
     }
 
@@ -758,7 +766,14 @@ impl Player {
                     session.play(now);
                 }
             }
-            _ => self.start(message, path, Duration::ZERO),
+            _ => {
+                let from = self
+                    .positions
+                    .get(message)
+                    .copied()
+                    .unwrap_or(Duration::ZERO);
+                self.start(message, path, from);
+            }
         }
     }
 
@@ -862,7 +877,24 @@ impl Player {
 
     /// Stops playback and releases the decoder, the texture, and the device.
     pub fn stop(&mut self) {
+        self.remember_position();
         self.session = None;
+    }
+
+    /// Keeps where the loaded video stands, so opening it again carries on.
+    /// One watched to its end starts over instead.
+    fn remember_position(&mut self) {
+        let now = Instant::now();
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let at = session.clock.position(now);
+        let total = session.total;
+        if total.is_zero() || at + RESUME_TAIL < total {
+            self.positions.insert(session.message.clone(), at);
+        } else {
+            self.positions.remove(&session.message);
+        }
     }
 
     /// Pauses the loaded video and keeps its position. One that is still
@@ -871,6 +903,7 @@ impl Player {
         if let Some(session) = self.session.as_mut() {
             session.pause(Instant::now());
         }
+        self.remember_position();
     }
 
     /// Pauses the video playing from `path`, for another program that has
