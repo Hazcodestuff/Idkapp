@@ -389,13 +389,15 @@ fn row(
     );
     // The ring stands clear of the picture, inside the row's highlight, in
     // one segment per post, so a glance shows how many there are.
+    let mut arcs: Vec<bool> = group.statuses.iter().map(|post| !post.viewed).collect();
+    // Oldest first, so the ring fills clockwise as he works through the run.
+    arcs.reverse();
     ring(
         ui,
         &palette,
         avatar_rect.center(),
         layout::AVATAR / 2.0 + RING_GAP + RING_WIDTH / 2.0,
-        group.statuses.len(),
-        unseen,
+        &arcs,
     );
     let left = rect.left() + layout::TEXT_LEFT;
     let right = rect.right() - layout::RIGHT_INSET;
@@ -441,32 +443,37 @@ pub(crate) const RING_GAP: f32 = 2.0;
 
 /// Draws the ring around a poster's picture as one arc per post, starting at
 /// the top and going clockwise, with a gap between them. One post keeps the
-/// whole circle it always had.
+/// whole circle it always had. Each arc carries its own post's colour, so a
+/// ring shows how far through the run he has got rather than all or nothing.
 pub(crate) fn ring(
     ui: &egui::Ui,
     palette: &Palette,
     center: egui::Pos2,
     radius: f32,
-    posts: usize,
-    unseen: bool,
+    unseen: &[bool],
 ) {
-    let colour = if unseen {
-        palette.accent
-    } else {
-        palette.outline
+    let colour_of = |unseen: bool| {
+        if unseen {
+            palette.accent
+        } else {
+            palette.outline
+        }
     };
-    let stroke = (RING_WIDTH, colour);
-    if posts <= 1 {
-        ui.painter().circle_stroke(center, radius, stroke);
+    let Some((&first, rest)) = unseen.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        ui.painter()
+            .circle_stroke(center, radius, (RING_WIDTH, colour_of(first)));
         return;
     }
-    let count = posts as f32;
+    let count = unseen.len() as f32;
     let full = std::f32::consts::TAU;
     let span = full / count;
     // A visible break without eating the segment: never more than a quarter
     // of it, and never more than a comfortable eighth of a radian.
     let gap = (span * 0.25).min(0.18);
-    for post in 0..posts {
+    for (post, unseen) in unseen.iter().enumerate() {
         let start = -std::f32::consts::FRAC_PI_2 + post as f32 * span + gap / 2.0;
         let end = start + span - gap;
         let steps = (((end - start) * 10.0).ceil() as usize).max(2);
@@ -476,26 +483,31 @@ pub(crate) fn ring(
                 center + vec2(angle.cos(), angle.sin()) * radius
             })
             .collect();
-        ui.painter()
-            .add(egui::Shape::line(points, egui::Stroke::new(RING_WIDTH, colour)));
+        ui.painter().add(egui::Shape::line(
+            points,
+            egui::Stroke::new(RING_WIDTH, colour_of(*unseen)),
+        ));
     }
 }
 
 /// What a chat's avatar ring shows: how many live posts its poster has, and
 /// whether any of them is unseen. None when they have no status at all, so a
 /// chat without one keeps a plain picture.
-pub(crate) fn ring_for(app: &App, chat: &str) -> Option<(usize, bool)> {
+pub(crate) fn ring_for(app: &App, chat: &str) -> Option<Vec<bool>> {
     let keep = app.settings.keep_statuses;
-    let posts: Vec<&StatusUpdate> = app
+    let mut unseen: Vec<bool> = app
         .statuses
         .iter()
         .filter(|status| !status.from_me && status.sender == chat)
         .filter(|status| keep || status.is_live(crate::util::now()))
+        .map(|status| !status.viewed)
         .collect();
-    if posts.is_empty() {
+    if unseen.is_empty() {
         return None;
     }
-    Some((posts.len(), posts.iter().any(|status| !status.viewed)))
+    // Oldest first, so the ring fills clockwise as he works through the run.
+    unseen.reverse();
+    Some(unseen)
 }
 
 /// The pane beside the list: the viewer, the composer, or what Updates is.
