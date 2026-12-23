@@ -579,6 +579,30 @@ fn sections(app: &App) -> Vec<Section> {
         },
     );
     chats.row(
+        translated(locale, "Recover deleted messages"),
+        translated(
+            locale,
+            "Keeps what a message said when someone deletes it for everyone, and shows it under the deleted line. Text always; a picture or clip only if its file had already downloaded.",
+        ),
+        move |ui, app| {
+            let mut recover = app.settings.recover_deleted;
+            let response = widgets::switch(ui, &mut recover);
+            theme::reveal_focus(&response);
+            let label = crate::i18n::gettext(app.locale, "Recover deleted messages");
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::CheckBox,
+                    ui.is_enabled(),
+                    recover,
+                    label.as_ref(),
+                )
+            });
+            if response.changed() {
+                app.actions.push(Action::SetRecoverDeleted(recover));
+            }
+        },
+    );
+    chats.row(
         translated(locale, "Locked chats code"),
         translated(
             locale,

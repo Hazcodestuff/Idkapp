@@ -5084,7 +5084,7 @@ fn reaction_affordance(
     let can_reply = view.chat.can_send()
         && !matches!(
             message.content,
-            Content::Revoked | Content::PhoneOnly { .. }
+            Content::Revoked { .. } | Content::PhoneOnly { .. }
         );
     let step = REACTION_AFFORDANCE_SIZE + 4.0;
     let outward = if rect.center().x < bubble.rect.center().x {
@@ -5755,7 +5755,7 @@ fn call_menu(
 /// Starts a reply when the response was double-clicked, as the menu's "Reply".
 fn reply_on_double_click(response: &egui::Response, message: &Message, actions: &mut Vec<Action>) {
     if response.double_clicked()
-        && !matches!(message.content, Content::Revoked | Content::Call { .. })
+        && !matches!(message.content, Content::Revoked { .. } | Content::Call { .. })
     {
         actions.push(Action::Reply(message.id.clone()));
     }
@@ -7360,7 +7360,7 @@ pub fn footer_id(chat: &str, message: &str) -> egui::Id {
 /// Whether "Message info" has receipts to show: our own sent message.
 fn has_message_info(message: &Message) -> bool {
     message.from_me
-        && !matches!(message.content, Content::Revoked)
+        && !matches!(message.content, Content::Revoked { .. })
         && !matches!(
             message.status,
             Delivery::None | Delivery::Pending | Delivery::Failed
@@ -7994,7 +7994,7 @@ fn selection_can_revoke(messages: &[Message], selected: &[String], now: i64) -> 
             if !message.from_me
                 || matches!(
                     message.content,
-                    Content::Revoked | Content::DisappearingTimer { .. }
+                    Content::Revoked { .. } | Content::DisappearingTimer { .. }
                 )
                 || now - message.timestamp > crate::app::REVOKE_WINDOW.as_secs() as i64
             {
@@ -8199,7 +8199,7 @@ fn context_menu(
     } else {
         crate::i18n::gettext(view.locale, "Star")
     };
-    if !matches!(message.content, Content::Revoked) && item(ui, Icon::Star, &star_label) {
+    if !matches!(message.content, Content::Revoked { .. }) && item(ui, Icon::Star, &star_label) {
         actions.push(Action::SetStar {
             chat: chat.clone(),
             message: message.id.clone(),
@@ -8213,7 +8213,7 @@ fn context_menu(
     } else {
         crate::i18n::gettext(view.locale, "Pin message")
     };
-    if !matches!(message.content, Content::Revoked) && item(ui, Icon::Pin, &pin_label) {
+    if !matches!(message.content, Content::Revoked { .. }) && item(ui, Icon::Pin, &pin_label) {
         actions.push(Action::SetMessagePinned {
             chat: chat.clone(),
             message: message.id.clone(),
@@ -8665,7 +8665,7 @@ fn menu_first_item_id(chat: &str, message: &str) -> egui::Id {
 /// Whether the message menu offers Reply. A call in the chat is a record,
 /// with its own menu and no replies.
 pub(crate) fn can_reply(content: &Content) -> bool {
-    !matches!(content, Content::Revoked | Content::Call { .. })
+    !matches!(content, Content::Revoked { .. } | Content::Call { .. })
 }
 
 /// The message menu's Forward: the forward dialog for this one message.
@@ -8726,7 +8726,7 @@ impl RevokeBlocker {
 pub(crate) fn revoke_blocker(message: &Message, now: i64) -> Option<RevokeBlocker> {
     if !message.from_me {
         Some(RevokeBlocker::NotOurs)
-    } else if matches!(message.content, Content::Revoked) {
+    } else if matches!(message.content, Content::Revoked { .. }) {
         Some(RevokeBlocker::Deleted)
     } else if now - message.timestamp > crate::app::REVOKE_WINDOW.as_secs() as i64 {
         Some(RevokeBlocker::TooOld)
@@ -9436,7 +9436,7 @@ fn content(
             };
             call_entry(ui, &palette, &entry, view.locale, tint, width, reserve)
         }
-        Content::Revoked => {
+        Content::Revoked { recovered } => {
             mirrored_row(
                 ui,
                 own,
@@ -9452,6 +9452,21 @@ fn content(
                     );
                 },
             );
+            // What it said, when this build kept a copy of it: text always,
+            // and a picture or clip whose file had already downloaded.
+            if let Some(recovered) = recovered
+                && !recovered.is_revoked()
+            {
+                let mut restored = message.clone();
+                restored.content = (**recovered).clone();
+                // Its own ids, so the widgets under it do not clash with the
+                // bubble's, and its rect, so the bubble sizes to it.
+                return ui
+                    .push_id("recovered", |ui| {
+                        content(ui, view, &restored, width, reserve, actions)
+                    })
+                    .inner;
+            }
             None
         }
         Content::PhoneOnly {
@@ -13056,7 +13071,7 @@ mod tests {
         };
         assert_eq!(revoke_blocker(&theirs, 0), Some(RevokeBlocker::NotOurs));
         let deleted = Message {
-            content: Content::Revoked,
+            content: Content::Revoked { recovered: None },
             ..ours
         };
         assert_eq!(revoke_blocker(&deleted, 0), Some(RevokeBlocker::Deleted));
@@ -13174,7 +13189,7 @@ mod tests {
             now
         ));
         second.timestamp = now;
-        second.content = Content::Revoked;
+        second.content = Content::Revoked { recovered: None };
         assert!(!selection_can_revoke(
             &[first.clone(), second],
             &selected,

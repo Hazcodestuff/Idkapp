@@ -850,7 +850,7 @@ pub fn populate(app: &mut App) {
                 once: Some(crate::model::OnceMedia::Photo),
             },
         ),
-        message(ada, "ada-deleted", false, older + 60 * 25, Content::Revoked),
+        message(ada, "ada-deleted", false, older + 60 * 25, Content::Revoked { recovered: None }),
     ];
     let conversation = app.conversations.get_mut(ada).expect("sample chat");
     conversation.messages.splice(0..0, extra);
@@ -6885,7 +6885,7 @@ mod tests {
         assert!(
             ada.messages
                 .iter()
-                .any(|m| matches!(m.content, Content::Revoked))
+                .any(|m| matches!(m.content, Content::Revoked { .. }))
         );
         assert!(ada.messages.iter().any(|m| m.quoted.is_some()));
     }
@@ -9494,7 +9494,7 @@ mod tests {
         kinds.push(Content::Unsupported {
             what: "Fixture unsupported".into(),
         });
-        assert!(kinds.iter().any(|kind| matches!(kind, Content::Revoked)));
+        assert!(kinds.iter().any(|kind| matches!(kind, Content::Revoked { .. })));
         for content in kinds {
             let what = format!("{content:?}");
             let mut app = app();
@@ -9544,7 +9544,7 @@ mod tests {
         render(&mut app, &ctx);
         let conversation = app.conversations.get_mut(&chat).unwrap();
         let newest = conversation.messages.last().unwrap().timestamp + 60;
-        let mut deleted = message(&chat, "key-fixture", false, newest, Content::Revoked);
+        let mut deleted = message(&chat, "key-fixture", false, newest, Content::Revoked { recovered: None });
         deleted.sender = sender.clone();
         conversation.messages.push(deleted);
         render(&mut app, &ctx);
@@ -9952,7 +9952,7 @@ mod tests {
                     .message("key-fixture")
                     .unwrap()
                     .content,
-                Content::Revoked
+                Content::Revoked { .. }
             ),
             "nothing is deleted before the confirmation"
         );
@@ -19379,7 +19379,7 @@ mod tests {
     #[test]
     fn ineligible_messages_have_neither_selection_boxes_nor_menu_actions() {
         for content in [
-            Content::Revoked,
+            Content::Revoked { recovered: None },
             Content::PhoneOnly {
                 view_once: true,
                 live_location: false,
@@ -19794,7 +19794,7 @@ mod tests {
                     app.conversations[&chat]
                         .messages
                         .iter()
-                        .all(|message| matches!(message.content, Content::Revoked))
+                        .all(|message| matches!(message.content, Content::Revoked { .. }))
                 );
             } else {
                 assert_eq!(
@@ -21592,7 +21592,7 @@ mod tests {
                 assert!(
                     matches!(
                         row.map(|message| &message.content),
-                        Some(crate::model::Content::Revoked)
+                        Some(crate::model::Content::Revoked { .. })
                     ),
                     "{page}: a revoked message stays as a tombstone"
                 );
@@ -21662,7 +21662,7 @@ mod tests {
                 assert!(
                     matches!(
                         row.map(|message| &message.content),
-                        Some(crate::model::Content::Revoked)
+                        Some(crate::model::Content::Revoked { .. })
                     ),
                     "{page}: the message is revoked in its own chat"
                 );
@@ -23828,7 +23828,7 @@ mod tests {
         let chat = sample_ids()[0].to_owned();
         app.conversations.get_mut(&chat).unwrap().messages = vec![
             message(&chat, "text", false, 100, Content::text("Double-click me")),
-            message(&chat, "gone", false, 200, Content::Revoked),
+            message(&chat, "gone", false, 200, Content::Revoked { recovered: None }),
         ];
         let ctx = egui::Context::default();
         app.attach(&ctx);

@@ -1655,7 +1655,7 @@ mod tests {
         assert!(
             app.conversations[&chat]
                 .message("two")
-                .is_some_and(|message| !matches!(message.content, crate::model::Content::Revoked)),
+                .is_some_and(|message| !matches!(message.content, crate::model::Content::Revoked { .. })),
             "nothing deleted"
         );
     }
@@ -1680,7 +1680,7 @@ mod tests {
         let mut old = two.clone();
         old.timestamp = 1;
         let mut deleted = two;
-        deleted.content = crate::model::Content::Revoked;
+        deleted.content = crate::model::Content::Revoked { recovered: None };
         for (message, reason) in [
             (old, "The time limit has passed"),
             (deleted, "This message was deleted"),

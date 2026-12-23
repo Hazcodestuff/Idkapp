@@ -1051,7 +1051,7 @@ mod tests {
             .set_reaction(PEER, &placeholder.id, PEER, false, "👍")
             .unwrap();
         for (id, content) in [
-            ("revoked", Content::Revoked),
+            ("revoked", Content::Revoked { recovered: None }),
             ("edited", Content::text("edited text")),
             (
                 "other",
@@ -1095,7 +1095,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .content,
-            Content::Revoked
+            Content::Revoked { recovered: None }
         );
         assert_eq!(
             worker

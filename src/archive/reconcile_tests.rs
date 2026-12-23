@@ -183,7 +183,7 @@ fn privacy_mapping_does_not_restore_metadata_of_removed_photos() {
     revoked.timestamp = 200;
     archive.insert_message(&revoked, None).unwrap();
     archive
-        .set_content(PHONE, "revoked", &Content::Revoked, false)
+        .set_content(PHONE, "revoked", &Content::Revoked { recovered: None }, false)
         .unwrap();
 
     archive.put_lid("9", "1").unwrap();

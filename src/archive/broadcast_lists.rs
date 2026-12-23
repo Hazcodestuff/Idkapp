@@ -387,7 +387,7 @@ mod tests {
         };
         // Deleted for everyone on one side or the other.
         let revoked = Message {
-            content: Content::Revoked,
+            content: Content::Revoked { recovered: None },
             ..received(LIST, "revoked", 120)
         };
         let revoked_there = Message {
@@ -404,7 +404,7 @@ mod tests {
             ("downloaded", 100, photo(None)),
             ("edited", 110, photo(None)),
             ("revoked", 120, Content::text("Hello fixture")),
-            ("revoked-there", 130, Content::Revoked),
+            ("revoked-there", 130, Content::Revoked { recovered: None }),
         ] {
             let message = Message {
                 content,
@@ -436,7 +436,7 @@ mod tests {
         for id in ["revoked", "revoked-there"] {
             assert_eq!(
                 archive.message(PEER, id).unwrap().unwrap().content,
-                Content::Revoked,
+                Content::Revoked { recovered: None },
                 "{id}"
             );
         }

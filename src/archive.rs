@@ -1932,10 +1932,10 @@ impl Archive {
     ) -> Result<()> {
         if copies
             .iter()
-            .any(|copy| matches!(copy.content, Some(Content::Revoked)))
+            .any(|copy| matches!(copy.content, Some(Content::Revoked { .. })))
         {
-            if !matches!(kept, Content::Revoked) {
-                self.set_content(chat, id, &Content::Revoked, false)?;
+            if !matches!(kept, Content::Revoked { .. }) {
+                self.set_content(chat, id, &Content::Revoked { recovered: None }, false)?;
             }
             return Ok(());
         }
@@ -3249,7 +3249,9 @@ impl Archive {
         // as it was for a retry.
         let batch = Batch::begin(&self.connection)?;
         let changed = self.write_content(chat, id, content, edited)?;
-        if matches!(content, Content::Revoked) {
+        // A revoke that kept a copy of what the message said keeps the
+        // original protobuf and preview picture with it.
+        if matches!(content, Content::Revoked { recovered: None }) {
             self.forget_revoked(chat, id)?;
         }
         batch.commit()?;
@@ -3260,8 +3262,20 @@ impl Archive {
     /// original protobuf, preview picture, pin and motion clip until
     /// WhatsApp accepts the revoke ([`Archive::forget_revoked`]): should the
     /// send fail, [`Archive::set_content`] with the old content restores it.
-    pub fn mark_revoking(&self, chat: &str, id: &str) -> Result<bool> {
-        self.write_content(chat, id, &Content::Revoked, false)
+    /// With `recover` set, what the message said is kept in the deleted row
+    /// first: the fork's deleted-message recovery.
+    pub fn mark_revoking(&self, chat: &str, id: &str, recover: bool) -> Result<bool> {
+        let recovered = if recover {
+            self.message(chat, id)
+                .ok()
+                .flatten()
+                .map(|message| message.content)
+                .filter(|content| !content.is_revoked())
+                .map(Box::new)
+        } else {
+            None
+        };
+        self.write_content(chat, id, &Content::Revoked { recovered }, false)
     }
 
     /// Lets go of what a message deleted for everyone has nothing left to
@@ -4496,7 +4510,7 @@ pub(crate) mod tests {
 
         // Deleted for everyone: the same, for the stub that stays behind.
         archive
-            .set_content("1@s.whatsapp.net", "b", &Content::Revoked, false)
+            .set_content("1@s.whatsapp.net", "b", &Content::Revoked { recovered: None }, false)
             .unwrap();
         assert!(!archive.pin_full("1@s.whatsapp.net", "d", 50).unwrap());
         assert_eq!(archive.chat_pins("1@s.whatsapp.net", 50).unwrap().len(), 1);
@@ -4520,7 +4534,7 @@ pub(crate) mod tests {
         }
         archive.delete_message(chat, "c").unwrap();
         archive
-            .set_content(chat, "b", &Content::Revoked, false)
+            .set_content(chat, "b", &Content::Revoked { recovered: None }, false)
             .unwrap();
 
         // The same pins arrive again, as a history replay sends them.
@@ -5664,13 +5678,13 @@ pub(crate) mod tests {
 
         assert!(
             archive
-                .set_content(chat, "own", &Content::Revoked, false)
+                .set_content(chat, "own", &Content::Revoked { recovered: None }, false)
                 .unwrap()
         );
         assert_eq!(archive.raw(chat, "own").unwrap(), None);
         assert_eq!(archive.motion_clip(chat, "own").unwrap(), None);
         let revoked = archive.message(chat, "own").unwrap().unwrap();
-        assert!(matches!(revoked.content, Content::Revoked));
+        assert!(matches!(revoked.content, Content::Revoked { .. }));
         assert_eq!(revoked.thumbnail, None);
         assert!(archive.files_only_in(&here, "own").unwrap().is_empty());
         // An edit keeps them.
@@ -7351,7 +7365,7 @@ pub(crate) mod tests {
             .set_media_path(lid, "photo", Path::new("C:/fixture/lid.jpg"))
             .unwrap();
         archive
-            .set_content(lid, "gone", &Content::Revoked, false)
+            .set_content(lid, "gone", &Content::Revoked { recovered: None }, false)
             .unwrap();
 
         archive.put_lid("9", "1").unwrap();
@@ -7366,7 +7380,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             archive.message(phone, "gone").unwrap().unwrap().content,
-            Content::Revoked
+            Content::Revoked { recovered: None }
         );
     }
     /// A privacy-id chat and its phone-number chat, each holding message
@@ -8135,7 +8149,7 @@ mod media_path_tests {
                     waveform: Vec::new(),
                 },
             ),
-            (chat, "deleted", 13, Content::Revoked),
+            (chat, "deleted", 13, Content::Revoked { recovered: None }),
             (
                 chat,
                 "view-once",

@@ -1403,6 +1403,7 @@ pub async fn run(
         download_folder: None,
         cleaned_download_folders: HashSet::new(),
         keep_chats_archived: true,
+        recover_deleted: false,
         status_keep: crate::settings::StatusKeep {
             keep: false,
             days: 7,
@@ -2025,6 +2026,9 @@ struct Worker {
     /// sent its own. Off, a new message unarchives its chat here, as the
     /// phone does; WhatsApp sends no mutation for it.
     keep_chats_archived: bool,
+    /// Whether a message deleted for everyone keeps what it said, for the
+    /// fork's deleted-message recovery.
+    recover_deleted: bool,
     /// The phone's own "Keep chats archived", inverted as WhatsApp sends it
     /// (`Some(true)`: a new message unarchives). It wins over Settings'.
     phone_unarchive_chats: Option<bool>,
@@ -2597,21 +2601,39 @@ impl Worker {
     }
 
     /// Marks a message deleted for everyone and removes the cached files
-    /// only it used; false when the archive has no such message.
+    /// only it used; false when the archive has no such message. With
+    /// deleted-message recovery on, what it said stays in the row and its
+    /// file stays in the cache, so the kept copy still draws.
     fn revoke_here(&self, chat: &str, id: &str) -> bool {
-        let files = self
-            .archive
-            .files_only_in(&[chat.to_owned()], id)
-            .unwrap_or_else(|error| {
-                // Keeping the files is the safe side: another message may use them.
-                log::warn!("could not list a revoked message's cached files: {error}");
-                Vec::new()
-            });
+        let recovered = if self.recover_deleted {
+            self.archive
+                .message(chat, id)
+                .ok()
+                .flatten()
+                .map(|message| message.content)
+                .filter(|content| !content.is_revoked())
+                .map(Box::new)
+        } else {
+            None
+        };
+        let keeps_media = recovered.is_some();
+        let files = if keeps_media {
+            Vec::new()
+        } else {
+            self.archive
+                .files_only_in(&[chat.to_owned()], id)
+                .unwrap_or_else(|error| {
+                    // Keeping the files is the safe side: another message may use them.
+                    log::warn!("could not list a revoked message's cached files: {error}");
+                    Vec::new()
+                })
+        };
         let revoked = matches!(
-            self.archive.set_content(chat, id, &Content::Revoked, false),
+            self.archive
+                .set_content(chat, id, &Content::Revoked { recovered }, false),
             Ok(true)
         );
-        if revoked {
+        if revoked && !keeps_media {
             self.drop_cached_media(&files);
         }
         revoked
@@ -3426,7 +3448,7 @@ impl Worker {
             let Ok(Some(existing)) = self.archive.message(&chat, &id) else {
                 continue;
             };
-            if matches!(existing.content, Content::Revoked) {
+            if matches!(existing.content, Content::Revoked { .. }) {
                 continue;
             }
             // Live edits do not replace the original raw protobuf. Its body and
@@ -7479,7 +7501,7 @@ impl Worker {
                     keep_live_location_notice(&mut row.content, &existing);
                     // A repeated original must not undo a later edit or revoke.
                     if (existing.edited && !row.edited)
-                        || matches!(existing.content, Content::Revoked)
+                        || matches!(existing.content, Content::Revoked { .. })
                     {
                         row.content = existing.content.clone();
                         row.edited = existing.edited;
@@ -8672,6 +8694,7 @@ impl Worker {
                 self.download_folder = folder;
             }
             Command::SetKeepChatsArchived(keep) => self.keep_chats_archived = keep,
+            Command::SetRecoverDeleted(recover) => self.recover_deleted = recover,
             Command::SetStatusKeep(keep) => self.status_keep = keep,
             Command::Resumed => self.resumed(),
             Command::SetChatSound { chat, sound } => {
@@ -10763,7 +10786,7 @@ impl Worker {
             .message(source, id)
             .map_err(|_| unavailable)?
             .ok_or(unavailable)?;
-        if matches!(row.content, Content::Revoked) {
+        if matches!(row.content, Content::Revoked { .. }) {
             return Err(unavailable);
         }
         let raw = self.archive.raw(source, id).map_err(|_| unavailable)?;
@@ -11273,7 +11296,7 @@ impl Worker {
         };
         if matches!(
             source.content,
-            Content::Revoked
+            Content::Revoked { .. }
                 | Content::Unsupported { .. }
                 | Content::PhoneOnly { .. }
                 | Content::Poll { .. }
@@ -12842,7 +12865,7 @@ impl Worker {
         for alias in &aliases {
             if let Ok(Some(old)) = self.archive.message(alias, id) {
                 listed |= old.content.listable();
-                revoked |= matches!(old.content, Content::Revoked);
+                revoked |= matches!(old.content, Content::Revoked { .. });
             }
         }
         let files = self
@@ -12928,19 +12951,30 @@ impl Worker {
                 log::warn!("could not list a revoked message's cached files: {error}");
                 Vec::new()
             });
-        if let Ok(true) = self.archive.mark_revoking(chat, id) {
+        if let Ok(true) = self.archive.mark_revoking(chat, id, self.recover_deleted) {
             self.emit_message(chat, id);
             self.emit_chat(chat);
             self.media_changed(chat, old.as_ref().map(|old| &old.content), None);
         }
         let restore = old
-            .filter(|old| !matches!(old.content, Content::Revoked))
+            .filter(|old| !matches!(old.content, Content::Revoked { .. }))
             .map(|old| (old.content, old.edited));
         (files, restore)
     }
 
     /// WhatsApp accepted our revoke: what the message kept for a retry goes.
     fn revoke_accepted(&self, chat: &str, id: &str, files: Vec<std::path::PathBuf>) {
+        // Deleted-message recovery keeps what the message said, so the
+        // original protobuf, preview picture and files stay with it.
+        let kept = self
+            .archive
+            .message(chat, id)
+            .ok()
+            .flatten()
+            .is_some_and(|row| row.content.recovered().is_some());
+        if kept {
+            return;
+        }
         match self.archive.forget_revoked(chat, id) {
             Ok(true) => {
                 // A forward made here since may have come to use a file.
@@ -12964,7 +12998,7 @@ impl Worker {
             .message(chat, id)
             .ok()
             .flatten()
-            .is_some_and(|row| matches!(row.content, Content::Revoked));
+            .is_some_and(|row| matches!(row.content, Content::Revoked { .. }));
         if let Some((content, edited)) = restore
             && still_revoking
             && let Ok(true) = self.archive.set_content(chat, id, &content, edited)
@@ -22860,6 +22894,7 @@ mod receipt_tests {
             download_folder: None,
             cleaned_download_folders: HashSet::new(),
             keep_chats_archived: true,
+            recover_deleted: false,
             status_keep: crate::settings::StatusKeep {
                 keep: false,
                 days: 7,
@@ -23990,7 +24025,7 @@ mod receipt_tests {
         let (mut worker, _events, _inbox, _wa) = worker();
         for (id, content, edited) in [
             ("edited", Content::text("Updated fixture"), true),
-            ("revoked", Content::Revoked, false),
+            ("revoked", Content::Revoked { recovered: None }, false),
         ] {
             let entry = || {
                 history_entry(
@@ -26990,7 +27025,7 @@ mod receipt_tests {
             .unwrap();
         assert!(worker.quote(PEER, Some("original")).unwrap().is_some());
         // A deleted original is not.
-        row.content = Content::Revoked;
+        row.content = Content::Revoked { recovered: None };
         worker
             .archive
             .insert_message(&row, Some(&original))
@@ -27067,7 +27102,7 @@ mod receipt_tests {
                 .map(|_| ()),
             Err(Refusal::QuoteUnavailable)
         );
-        original.content = Content::Revoked;
+        original.content = Content::Revoked { recovered: None };
         worker.archive.insert_message(&original, None).unwrap();
         assert_eq!(
             worker.quote_target(PEER, Some(&target)).map(|_| ()),
@@ -28029,7 +28064,7 @@ mod receipt_tests {
             &list_info("revoke", 120),
         );
         let row = worker.archive.message(PEER, "m").unwrap().unwrap();
-        assert_eq!(row.content, Content::Revoked);
+        assert_eq!(row.content, Content::Revoked { recovered: None });
         assert!(broadcast_chats(&worker).is_empty());
     }
 
@@ -28337,7 +28372,7 @@ mod receipt_tests {
     fn a_deletion_for_everyone_on_the_list_copy_stands_in_the_senders_chat() {
         let (mut worker, _e, _i, _w) = worker();
         let mut listed = received_from(LIST, "m", 100, PEER);
-        listed.content = Content::Revoked;
+        listed.content = Content::Revoked { recovered: None };
         worker.archive.ensure_chat(LIST, "x").unwrap();
         worker.archive.insert_message(&listed, None).unwrap();
         worker.archive.ensure_chat(PEER, "p").unwrap();
@@ -28347,7 +28382,7 @@ mod receipt_tests {
             .unwrap();
         worker.adopt_broadcast_lists();
         let row = worker.archive.message(PEER, "m").unwrap().unwrap();
-        assert_eq!(row.content, Content::Revoked);
+        assert_eq!(row.content, Content::Revoked { recovered: None });
     }
 
     #[test]
@@ -28639,7 +28674,7 @@ mod receipt_tests {
                 .unwrap()
                 .unwrap()
                 .content,
-            Content::Revoked
+            Content::Revoked { recovered: None }
         );
         assert!(worker.archive.message(PEER, "old").unwrap().is_none());
     }
@@ -29244,7 +29279,7 @@ mod chat_removal_tests {
         worker.apply_history(history(CHAT, &[100, 200]), true);
         worker
             .archive
-            .set_content(CHAT, "m200", &Content::Revoked, false)
+            .set_content(CHAT, "m200", &Content::Revoked { recovered: None }, false)
             .unwrap();
         assert_eq!(
             worker.delete_message_here(CHAT, "m100"),
@@ -29845,7 +29880,7 @@ mod missing_attachment_tests {
         // Refused: the message comes back with everything it had.
         let (files, restore) = worker.start_revoke(&row.chat, &row.id);
         assert_eq!(files, vec![file.clone()]);
-        assert!(matches!(shown(&worker), Content::Revoked));
+        assert!(matches!(shown(&worker), Content::Revoked { .. }));
         assert_eq!(raw(&worker).as_deref(), Some(b"keys".as_slice()));
         assert!(file.exists());
         worker.revoke_failed(&row.chat, &row.id, restore, "offline".to_owned());
@@ -29865,7 +29900,7 @@ mod missing_attachment_tests {
         let (files, _) = worker.start_revoke(&row.chat, &row.id);
         assert!(file.exists());
         worker.revoke_accepted(&row.chat, &row.id, files);
-        assert!(matches!(shown(&worker), Content::Revoked));
+        assert!(matches!(shown(&worker), Content::Revoked { .. }));
         assert_eq!(raw(&worker), None);
         assert!(!file.exists());
     }

@@ -535,7 +535,7 @@ mod tests {
             source.edited = true;
             assert!(prepare(&source, &request, &jid, 0, choice).is_none());
             source.edited = false;
-            source.content = Content::Revoked;
+            source.content = Content::Revoked { recovered: None };
             assert!(prepare(&source, &request, &jid, 0, choice).is_none());
         }
         for (name, json) in [

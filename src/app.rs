@@ -361,7 +361,7 @@ pub(crate) struct Sweep {
 pub(crate) fn can_select(content: &Content) -> bool {
     !matches!(
         content,
-        Content::Revoked
+        Content::Revoked { .. }
             | Content::PhoneOnly { .. }
             | Content::Unsupported { .. }
             | Content::Poll { .. }
@@ -1595,6 +1595,9 @@ impl App {
                 .send(Command::SetStatusKeep(crate::settings::StatusKeep::from(
                     &app.settings,
                 )));
+            account
+                .backend
+                .send(Command::SetRecoverDeleted(app.settings.recover_deleted));
         }
         let login_waker = waker.clone();
         app.login_item.read(move || login_waker.wake());
@@ -2275,6 +2278,9 @@ impl App {
             .send(Command::SetStatusKeep(crate::settings::StatusKeep::from(
                 &self.settings,
             )));
+        account
+            .backend
+            .send(Command::SetRecoverDeleted(self.settings.recover_deleted));
         self.account_before_adding = Some(self.account().id.clone());
         self.park_composer();
         self.clear_account_ui();
@@ -4071,7 +4077,7 @@ impl App {
     /// Whether an outgoing message can still be revoked for everyone.
     pub fn can_revoke(&self, message: &Message) -> bool {
         message.from_me
-            && !matches!(message.content, Content::Revoked)
+            && !matches!(message.content, Content::Revoked { .. })
             && crate::util::now() - message.timestamp <= REVOKE_WINDOW.as_secs() as i64
     }
 
@@ -4884,7 +4890,7 @@ impl App {
                 let in_starred = self.starred.iter().any(|entry| {
                     entry.message.chat == message.chat && entry.message.id == message.id
                 });
-                if matches!(message.content, Content::Revoked) {
+                if matches!(message.content, Content::Revoked { .. }) {
                     // A revoke for everyone arrives as an update, not as a
                     // deletion. The star it still holds would keep the row
                     // in the open list with nothing left to unstar.
@@ -7925,6 +7931,15 @@ impl App {
         }
     }
 
+    /// Hands the deleted-message recovery setting to every account's worker,
+    /// which decides whether a revoke keeps what the message said.
+    fn send_recover_deleted(&mut self) {
+        let recover = self.settings.recover_deleted;
+        for account in &self.accounts {
+            account.backend.send(Command::SetRecoverDeleted(recover));
+        }
+    }
+
     /// Hands the devices picked in Settings to everything that opens one: the
     /// sound threads (recording and the shared output) and every account's
     /// calls. A recording or call already running keeps its own.
@@ -9456,12 +9471,17 @@ impl App {
                 }
             }
             Action::DeleteForEveryone { chat, id } => {
+                let recover = self.settings.recover_deleted;
                 if let Some(message) = self
                     .conversations
                     .get_mut(&chat)
                     .and_then(|conversation| conversation.message_mut(&id))
                 {
-                    message.content = Content::Revoked;
+                    // The bubble keeps the deleted line and shows what it
+                    // said under it, so the row is not emptied here.
+                    let recovered = (recover && !message.content.is_revoked())
+                        .then(|| Box::new(message.content.clone()));
+                    message.content = Content::Revoked { recovered };
                 }
                 self.prune_selection();
                 self.forget_star(&chat, &id);
@@ -11102,6 +11122,11 @@ impl App {
                 self.settings.status_retention_days = days.clamp(1, 365);
                 self.mark_settings_dirty();
                 self.send_status_keep();
+            }
+            Action::SetRecoverDeleted(recover) => {
+                self.settings.recover_deleted = recover;
+                self.mark_settings_dirty();
+                self.send_recover_deleted();
             }
             Action::SetProxy(value) => {
                 let value = value.trim().to_owned();
@@ -21724,7 +21749,7 @@ mod tests {
         // Shift-click selects everything between the last click and this one,
         // skipping what cannot be forwarded.
         let mut deleted = message(chat, "gone", 4);
-        deleted.content = Content::Revoked;
+        deleted.content = Content::Revoked { recovered: None };
         app.conversations
             .get_mut(chat)
             .unwrap()
@@ -21774,7 +21799,7 @@ mod tests {
             &ctx,
         );
         let mut revoked = message(chat, "first", 1);
-        revoked.content = Content::Revoked;
+        revoked.content = Content::Revoked { recovered: None };
         events
             .send(Event::MessageUpdated(Box::new(revoked)))
             .unwrap();
@@ -21825,7 +21850,7 @@ mod tests {
         let chat = "1@s.whatsapp.net";
         app.open_chat = Some(chat.into());
         let blocked = [
-            Content::Revoked,
+            Content::Revoked { recovered: None },
             Content::PhoneOnly {
                 view_once: true,
                 live_location: false,
@@ -21904,7 +21929,7 @@ mod tests {
         app.chats = vec![Chat::new(chat.into(), "Ada".into())];
         app.open_chat = Some(chat.into());
         let mut gone = message(chat, "gone", 3);
-        gone.content = Content::Revoked;
+        gone.content = Content::Revoked { recovered: None };
         app.conversations.entry(chat.into()).or_default().merge(
             vec![
                 message(chat, "first", 1),
@@ -22440,7 +22465,7 @@ mod tests {
         app.pins
             .insert(chat.into(), ["m1".to_owned()].into_iter().collect());
         let mut message = message(chat, "m1", 1);
-        message.content = Content::Revoked;
+        message.content = Content::Revoked { recovered: None };
         events
             .send(Event::MessageUpdated(Box::new(message)))
             .unwrap();
@@ -25491,7 +25516,7 @@ mod tests {
             original.sender = sender.into();
             match case {
                 "own" => original.from_me = true,
-                "deleted" => original.content = Content::Revoked,
+                "deleted" => original.content = Content::Revoked { recovered: None },
                 "invalid" => original.sender = group.into(),
                 "locked" => {
                     let mut chat = Chat::new(sender.into(), "Locked fixture".into());

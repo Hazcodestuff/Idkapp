@@ -695,7 +695,7 @@ impl Message {
     pub fn private_reply_recipient(&self) -> Option<&str> {
         (!self.from_me
             && ChatKind::from_id(&self.chat) == ChatKind::Group
-            && !matches!(self.content, Content::Revoked)
+            && !matches!(self.content, Content::Revoked { .. })
             && self.sender.split_once('@').is_some_and(|(user, server)| {
                 !user.is_empty() && matches!(server, "s.whatsapp.net" | "lid")
             }))
@@ -937,8 +937,14 @@ pub enum Content {
         #[serde(default)]
         state: PollState,
     },
-    /// "This message was deleted."
-    Revoked,
+    /// "This message was deleted." With deleted-message recovery on, the fork
+    /// keeps what the message said here before the revoke replaces it: its
+    /// text always, and a picture or clip only when its file had already
+    /// downloaded.
+    Revoked {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recovered: Option<Box<Content>>,
+    },
     /// A disappearing-message timer change, drawn as a centred system row
     /// rather than a bubble. The message's `from_me` and `sender` say who
     /// changed it.
@@ -1478,6 +1484,21 @@ impl Content {
         }
     }
 
+    /// Whether this is the placeholder a delete for everyone leaves, with or
+    /// without a recovered copy of what the message said.
+    pub fn is_revoked(&self) -> bool {
+        matches!(self, Self::Revoked { .. })
+    }
+
+    /// What a message said before it was deleted for everyone, when this
+    /// build kept a copy of it.
+    pub fn recovered(&self) -> Option<&Content> {
+        match self {
+            Self::Revoked { recovered } => recovered.as_deref(),
+            _ => None,
+        }
+    }
+
     /// Whether [`Self::summary`] starts with a content label such as "Photo"
     /// rather than the message's own text.
     pub fn labelled(&self) -> bool {
@@ -1563,7 +1584,15 @@ impl Content {
                 crate::util::disappearing_line(crate::i18n::Locale::English, Some(*seconds))
                     .unwrap_or_else(|| "Disappearing messages changed".to_owned())
             }
-            Self::Revoked => "This message was deleted".to_owned(),
+            Self::Revoked { recovered: None } => "This message was deleted".to_owned(),
+            // What it said, so the chat list and search still find it.
+            Self::Revoked {
+                recovered: Some(content),
+            } => match &**content {
+                // Never stored, but a hand-edited row must not recurse.
+                Self::Revoked { .. } => "This message was deleted".to_owned(),
+                content => content.summary(),
+            },
             Self::Unsupported { what } => format!("Unsupported message ({what})"),
             Self::PhoneOnly {
                 live_location: true,
@@ -3744,6 +3773,9 @@ pub enum Action {
     SetKeepStatuses(bool),
     /// How many days a kept status stays in the archive.
     SetStatusRetentionDays(u32),
+    /// Whether a message deleted for everyone keeps what it said, so the
+    /// bubble can show it under the deleted line.
+    SetRecoverDeleted(bool),
     /// Saves the proxy setting and reconnects. Empty follows the environment.
     SetProxy(String),
     /// Picks the microphone, speaker or camera every recording, sound and call uses; `None` is
@@ -4931,7 +4963,7 @@ mod tests {
                     waveform: Vec::new(),
                 },
             ),
-            row("deleted", 13, Content::Revoked),
+            row("deleted", 13, Content::Revoked { recovered: None }),
             row(
                 "view-once",
                 14,

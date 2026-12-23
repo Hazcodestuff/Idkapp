@@ -264,7 +264,14 @@ pub fn content_description(locale: Locale, content: &Content, text: &str) -> Str
             crate::util::disappearing_line(locale, Some(*seconds))
                 .unwrap_or_else(|| gettext(locale, "Disappearing messages").into_owned())
         }
-        Content::Revoked => gettext(locale, "This message was deleted").into_owned(),
+        Content::Revoked { recovered } => match recovered {
+            Some(content) if !content.is_revoked() => format!(
+                "{}: {}",
+                gettext(locale, "This message was deleted"),
+                content_description(locale, content, "")
+            ),
+            _ => gettext(locale, "This message was deleted").into_owned(),
+        },
         Content::Unsupported { what } => fill(
             &gettext(locale, "Unsupported message ({what})"),
             &[("what", &crate::model::unsupported_kind(locale, what))],
@@ -577,7 +584,7 @@ mod tests {
         };
         assert_eq!(content_description(en, &photo, "beach"), "Photo, beach");
         assert_eq!(
-            content_description(en, &Content::Revoked, ""),
+            content_description(en, &Content::Revoked { recovered: None }, ""),
             "This message was deleted"
         );
         // An album counts its photos and videos, then reads each caption.
@@ -634,7 +641,7 @@ mod tests {
         let de = Locale::German;
         // English wording matches the model's plain summaries.
         let cases = [
-            Content::Revoked,
+            Content::Revoked { recovered: None },
             Content::Unsupported {
                 what: "poll".into(),
             },
@@ -691,7 +698,7 @@ mod tests {
         // The arm goes through the catalog: an untranslated string falls
         // back to the English msgid, a translated one would differ.
         assert_eq!(
-            content_description(de, &Content::Revoked, ""),
+            content_description(de, &Content::Revoked { recovered: None }, ""),
             gettext(de, "This message was deleted")
         );
         assert_eq!(gettext(de, "Unread"), "Ungelesen");

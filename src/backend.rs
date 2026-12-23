@@ -842,6 +842,9 @@ pub enum Command {
     /// Whether archived chats stay archived when a new message arrives or is
     /// sent; when not, a new message unarchives the chat here.
     SetKeepChatsArchived(bool),
+    /// Whether a message deleted for everyone keeps what it said, so the app
+    /// can show it under the deleted line.
+    SetRecoverDeleted(bool),
     /// Whether statuses are kept past a delete or their 24 hours, and for how
     /// many days.
     SetStatusKeep(crate::settings::StatusKeep),

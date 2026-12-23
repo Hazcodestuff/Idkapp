@@ -120,7 +120,7 @@ impl Archive {
                 // A message revoked for everyone keeps its row, with the
                 // revoked content in it. It has no words and no Unstar left, so
                 // it is not a row the list can offer.
-                if matches!(message.content, Content::Revoked) {
+                if matches!(message.content, Content::Revoked { .. }) {
                     continue;
                 }
                 list.push(Starred {

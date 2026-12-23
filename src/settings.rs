@@ -519,6 +519,9 @@ pub struct Settings {
     pub keep_statuses: bool,
     /// How many days a kept status stays in the archive before it is dropped.
     pub status_retention_days: u32,
+    /// Keep what a message said when it is deleted for everyone, and show it
+    /// under the deleted line. Off unless the person turns it on.
+    pub recover_deleted: bool,
     /// Proxy for WhatsApp, media, and updates, such as
     /// `socks5h://127.0.0.1:9050`. Empty follows `ALL_PROXY` / `HTTPS_PROXY`.
     pub proxy: String,
@@ -726,6 +729,7 @@ impl Default for Settings {
             save_statuses: true,
             keep_statuses: false,
             status_retention_days: 7,
+            recover_deleted: false,
             proxy: String::new(),
             check_for_updates: true,
             download_updates_automatically: false,
