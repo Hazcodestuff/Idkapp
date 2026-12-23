@@ -2514,6 +2514,9 @@ impl Worker {
                     | Event::ChatShared { .. }
                     | Event::ChatSharedChanged(_)
                     | Event::ChatMedia { .. }
+                    | Event::Gallery { .. }
+                    | Event::MemberLabels { .. }
+                    | Event::MemberLabel { .. }
                     | Event::Statuses(_)
             )
         {
@@ -8752,6 +8755,7 @@ impl Worker {
             }
             Command::LoadPins(chat) => self.emit_pins(&chat),
             Command::LoadMemberLabels(chat) => self.emit_member_labels(&chat),
+            Command::LoadGallery { kind, query } => self.emit_gallery(kind.as_deref(), &query),
             Command::FetchOlder { chat, explicit } => {
                 let _ = self.fetch_older(chat, explicit, false);
             }
@@ -14310,6 +14314,21 @@ impl Worker {
     }
 
     /// Hands one chat's active pins to the interface.
+    /// Sends the gallery's tiles for one filter and one search.
+    fn emit_gallery(&self, kind: Option<&str>, query: &str) {
+        match self
+            .archive
+            .gallery_hits(kind, query, crate::archive::GALLERY_PAGE * 2)
+        {
+            Ok(items) => self.emit(Event::Gallery {
+                kind: kind.map(str::to_owned),
+                query: query.to_owned(),
+                items,
+            }),
+            Err(error) => self.emit(Event::Error(error.to_string())),
+        }
+    }
+
     /// Sends the member tags this chat has shown so far.
     fn emit_member_labels(&self, chat: &str) {
         match self.archive.member_labels(chat) {

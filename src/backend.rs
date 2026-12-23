@@ -336,6 +336,12 @@ pub enum Command {
     LoadPins(ChatId),
     /// Asks for the member tags seen in one chat, for the pills beside names.
     LoadMemberLabels(ChatId),
+    /// Asks for the gallery: pictures, clips and stickers across every chat,
+    /// with the filter and the search words it was asked for.
+    LoadGallery {
+        kind: Option<String>,
+        query: String,
+    },
     /// Requests messages before the archive's earliest message. `explicit`
     /// marks a request the reader made by scrolling to the top: only those
     /// report a phone that did not answer, since automatic requests (short
@@ -1564,6 +1570,12 @@ pub enum Event {
     Pins {
         chat: ChatId,
         items: Vec<crate::archive::Pinned>,
+    },
+    /// The gallery's tiles, with the filter and words that asked for them.
+    Gallery {
+        kind: Option<String>,
+        query: String,
+        items: Vec<crate::model::GalleryHit>,
     },
     /// The member tags seen in one chat, as (member, tag) pairs.
     MemberLabels {

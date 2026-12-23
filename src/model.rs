@@ -1327,6 +1327,14 @@ pub struct MediaItem {
     pub sender_name: Option<String>,
 }
 
+/// One tile of the gallery: a picture, a clip or a sticker, with the chat it
+/// came from so a tap can open it there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GalleryHit {
+    pub chat: ChatId,
+    pub item: MediaItem,
+}
+
 impl MediaItem {
     /// The album items one message holds, in the order it shows them: a photo
     /// or a playable clip, or an interactive message's card images.
@@ -3789,6 +3797,8 @@ pub enum Action {
     ShowArchived(bool),
     /// Shows or hides the starred messages in the left panel.
     ToggleStarred,
+    /// Opens or closes the gallery over the chat list.
+    ToggleGallery,
     /// Shows or leaves the unread chats of every account, in the left panel.
     ShowAllUnread(bool),
     /// Opens a chat listed among every account's unread ones, in its own

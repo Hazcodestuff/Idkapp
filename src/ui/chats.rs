@@ -327,6 +327,10 @@ fn new_call_header(app: &mut App, ui: &mut egui::Ui, title: f32, buttons: f32) {
 /// under it. The Calls tab searches its own list by name or number, and its
 /// chips pick every call or the missed ones.
 fn search_and_filters(app: &mut App, ui: &mut egui::Ui) {
+    if app.show_gallery {
+        // The gallery brings its own search field.
+        return;
+    }
     let palette = app.palette;
     let width = ui.available_width();
     if app.page == Page::Communities {
@@ -404,6 +408,7 @@ enum HeaderButton {
     NewStatus,
     RefreshCommunities,
     HideList,
+    Gallery,
 }
 
 /// The size of the header buttons' icons.
@@ -420,11 +425,14 @@ const LIST_HEADER_MIN_CONTENT: f32 = 230.0;
 ///
 /// On the Calls tab, as in WhatsApp's Calls pane, New call takes New chat's
 /// place and Hide the chat list leaves: the call history needs the list.
-fn header_buttons(ctx: &egui::Context, calls: bool) -> Vec<HeaderButton> {
+fn header_buttons(app: &App, ctx: &egui::Context, calls: bool) -> Vec<HeaderButton> {
     if calls {
         return vec![HeaderButton::NewCall];
     }
     let mut buttons = vec![HeaderButton::NewChat];
+    if app.page == Page::Chats {
+        buttons.push(HeaderButton::Gallery);
+    }
     if !super::narrow(ctx) {
         buttons.push(HeaderButton::HideList);
     }
@@ -441,10 +449,12 @@ fn list_header_buttons(app: &App, ctx: &egui::Context) -> Vec<HeaderButton> {
     if app.page == Page::Updates {
         return vec![HeaderButton::NewStatus];
     }
-    if (calls && app.new_call) || (!calls && (app.show_starred || app.show_all_unread)) {
+    if (calls && app.new_call)
+        || (!calls && (app.show_starred || app.show_all_unread || app.show_gallery))
+    {
         return Vec::new();
     }
-    header_buttons(ctx, calls)
+    header_buttons(app, ctx, calls)
 }
 
 /// Draws `buttons` in a right-to-left layout, with the macOS shortcuts in
@@ -475,6 +485,20 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                 .clicked()
                 {
                     app.actions.push(Action::ShowDialog(Dialog::NewChat));
+                }
+            }
+            HeaderButton::Gallery => {
+                if theme::icon_button(
+                    ui,
+                    Icon::Image,
+                    HEADER_ICON,
+                    palette.secondary,
+                    palette.text,
+                    crate::i18n::gettext(app.locale, "Gallery").as_ref(),
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::ToggleGallery);
                 }
             }
             HeaderButton::NewCall => {
@@ -654,6 +678,26 @@ fn macos_header(app: &mut App, ui: &mut egui::Ui) {
                         palette.text,
                         header_buttons_width(ui, &buttons),
                     );
+                } else if app.page != Page::Calls && app.show_gallery {
+                    if theme::icon_button(
+                        ui,
+                        Icon::ArrowLeft,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        &crate::i18n::gettext(app.locale, "Back to chats"),
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::ToggleGallery);
+                    }
+                    header_title(
+                        ui,
+                        crate::i18n::gettext(app.locale, "Gallery").as_ref(),
+                        theme::bold(16.0),
+                        palette.text,
+                        header_buttons_width(ui, &buttons),
+                    );
                 } else if app.page == Page::Chats && (app.show_archived || app.locked_folder) {
                     if theme::icon_button(
                         ui,
@@ -731,8 +775,9 @@ pub(super) const CHIP_FADE: f32 = 16.0;
 /// Filter chips under the search field. Search lists every match, so the
 /// chips hide there.
 fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
-    if app.show_starred {
-        // The starred panel replaces the chat list, so its filters go with it.
+    if app.show_starred || app.show_gallery {
+        // The starred panel and the gallery replace the chat list, so its
+        // filters go with them.
         return;
     }
     if !app.locked_folder_open() && !app.search.trim().is_empty() {
@@ -1232,6 +1277,10 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
         // Typing the secret code hides every other result: the folder entry
         // is all the search reveals until it is clicked.
         locked_entry(app, ui);
+        return;
+    }
+    if app.show_gallery {
+        super::gallery::panel(app, ui);
         return;
     }
     if app.show_starred {

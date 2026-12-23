@@ -127,6 +127,13 @@ pub struct Account {
     /// them instead of the chats.
     pub starred: Vec<crate::archive::Starred>,
     pub show_starred: bool,
+    /// The gallery over the chat list: its tiles, the content kind it keeps,
+    /// the words it searches for, and whether its tiles are on their way.
+    pub show_gallery: bool,
+    pub gallery: Vec<crate::model::GalleryHit>,
+    pub gallery_kind: Option<String>,
+    pub gallery_query: String,
+    pub gallery_loading: bool,
     /// Ids of the starred messages of each chat, for the mark in the
     /// conversation. Filled when a chat opens and on every confirmed star.
     pub stars: HashMap<ChatId, HashSet<String>>,
@@ -354,6 +361,11 @@ impl Account {
             labels: Vec::new(),
             starred: Vec::new(),
             show_starred: false,
+            show_gallery: false,
+            gallery: Vec::new(),
+            gallery_kind: None,
+            gallery_query: String::new(),
+            gallery_loading: false,
             stars: HashMap::new(),
             pins: HashMap::new(),
             chat_pins: HashMap::new(),

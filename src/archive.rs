@@ -2935,6 +2935,92 @@ impl Archive {
         Ok(list)
     }
 
+    /// Pictures, clips and stickers across every chat, newest first, for the
+    /// gallery: the whole account in one grid. `kind` keeps one of those three,
+    /// and `query` matches a chat's name, the sender's name or a caption. A
+    /// locked chat keeps its media out, the way it keeps its messages off the
+    /// window.
+    pub fn gallery_hits(
+        &self,
+        kind: Option<&str>,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::model::GalleryHit>> {
+        let pattern = format!("%{}%", query.trim());
+        let mut statement = self.connection.prepare(
+            "SELECT id, chat, timestamp, content, thumbnail, sender, sender_name FROM messages
+             WHERE json_valid(content)
+               AND json_extract(content, '$.kind') IN ('image', 'video', 'sticker')
+               AND chat NOT IN (SELECT id FROM chats WHERE locked = 1)
+               AND (?1 IS NULL OR json_extract(content, '$.kind') = ?1)
+               AND (coalesce(sender_name, '') LIKE ?2
+                    OR coalesce(json_extract(content, '$.caption'), '') LIKE ?2
+                    OR chat IN (SELECT id FROM chats WHERE name LIKE ?2))
+             ORDER BY timestamp DESC, rowid DESC",
+        )?;
+        let rows = statement.query_map(params![kind, pattern], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<Vec<u8>>>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
+            ))
+        })?;
+        let mut hits = Vec::new();
+        for row in rows {
+            if hits.len() >= limit {
+                break;
+            }
+            let (id, chat, timestamp, raw, thumbnail, sender, sender_name) = row?;
+            let content: Content = serde_json::from_str(&raw).unwrap_or(Content::Unsupported {
+                what: "unreadable".into(),
+            });
+            // A sticker is a picture the album leaves out, so the gallery
+            // makes its tile itself rather than dropping it.
+            let items = match &content {
+                Content::Sticker { media, .. } => media
+                    .path
+                    .clone()
+                    .filter(|path| path.is_file())
+                    .map(|path| {
+                        vec![crate::model::MediaItem {
+                            id: id.clone(),
+                            card: None,
+                            timestamp,
+                            video: false,
+                            path: Some(path),
+                            thumbnail: thumbnail.clone(),
+                            sender: sender.clone(),
+                            sender_name: sender_name.clone(),
+                        }]
+                    })
+                    .unwrap_or_default(),
+                _ => crate::model::MediaItem::of_content(
+                    &id,
+                    timestamp,
+                    &content,
+                    thumbnail.as_deref(),
+                    Path::is_file,
+                    &sender,
+                    sender_name.as_deref(),
+                ),
+            };
+            for item in items {
+                hits.push(crate::model::GalleryHit {
+                    chat: chat.clone(),
+                    item,
+                });
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(hits)
+    }
+
     /// Attachment paths of one chat.
     fn chat_media(&self, chat: &str) -> Result<Vec<PathBuf>> {
         self.cached_media("m.chat = ?1", params![chat])

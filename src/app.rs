@@ -4772,6 +4772,18 @@ impl App {
                     self.chat_pins.insert(chat, items);
                 }
             }
+            Event::Gallery {
+                kind,
+                query,
+                items,
+            } => {
+                // A slow answer to an older filter must not replace the tiles
+                // the reader is looking at now.
+                if kind == self.gallery_kind && query == self.gallery_query {
+                    self.gallery = items;
+                    self.gallery_loading = false;
+                }
+            }
             Event::MemberLabels { chat, labels } => {
                 let known = self.member_labels.entry(chat).or_default();
                 known.clear();
@@ -11051,6 +11063,16 @@ impl App {
                     self.backend.send(Command::LoadStarred);
                 }
             }
+            Action::ToggleGallery => {
+                self.sidebar_visible = true;
+                self.show_all_unread = false;
+                self.show_starred = false;
+                self.show_gallery = !self.show_gallery;
+                if self.show_gallery {
+                    self.show_archived = false;
+                    self.reload_gallery();
+                }
+            }
             Action::SelectLabel(label) => self.select_label(label),
             Action::RefreshCommunities => {
                 if self.is_connected() {
@@ -12263,6 +12285,14 @@ impl App {
 
     /// Asks the worker for the starred list again, for the one on screen. A
     /// message that changed in the archive is a stale row otherwise.
+    pub(crate) fn reload_gallery(&mut self) {
+        self.gallery_loading = true;
+        self.backend.send(Command::LoadGallery {
+            kind: self.gallery_kind.clone(),
+            query: self.gallery_query.clone(),
+        });
+    }
+
     fn reload_lists(&mut self) {
         if self.show_starred {
             self.backend.send(Command::LoadStarred);
