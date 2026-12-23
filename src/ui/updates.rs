@@ -198,6 +198,39 @@ pub fn row_id(sender: &str) -> egui::Id {
     egui::Id::unique(("status-row", sender))
 }
 
+/// A row's id within its section. One poster can hold both a live post and a
+/// kept one, which puts them in both lists; a shared id would leave the live
+/// row without a click of its own, since egui keeps one response per id and
+/// the later row would take it.
+fn row_id_in(sender: &str, kept: bool) -> egui::Id {
+    if kept {
+        row_id(sender).with("past")
+    } else {
+        row_id(sender)
+    }
+}
+
+/// The name a poster is shown by: the one saved for them in contacts, as the
+/// chat list shows it, and their own status name only when no contact is
+/// known.
+fn poster_name(app: &App, group: &Group) -> String {
+    let hint = group
+        .statuses
+        .iter()
+        .find_map(|status| status.sender_name.clone());
+    app.display_name_or(&group.sender, hint.as_deref())
+}
+
+/// A poster's title: their own run reads as "My status", as the phone shows
+/// it, and everyone else by the name their row carries.
+fn poster_title(app: &App, group: &Group, person: &str) -> String {
+    if group.ours() {
+        gettext(app.locale, "My status").into_owned()
+    } else {
+        person.to_owned()
+    }
+}
+
 /// The list pane under the header: one row per poster.
 pub fn list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
@@ -245,12 +278,12 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
                 return;
             }
             for group in &groups {
-                row(app, ui, group, &mut actions);
+                row(app, ui, group, &mut actions, false);
             }
             if !kept.is_empty() {
                 heading(ui, &palette, gettext(app.locale, "Past updates").as_ref());
                 for group in &kept {
-                    row(app, ui, group, &mut actions);
+                    row(app, ui, group, &mut actions, true);
                 }
             }
         });
@@ -278,7 +311,13 @@ fn row_summary(locale: Locale, group: &Group) -> String {
 /// One poster's row, laid out as a chat row is: their picture with a ring
 /// (the accent's while something is unseen), their name, what they posted,
 /// and when.
-fn row(app: &mut App, ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action>) {
+fn row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    group: &Group,
+    actions: &mut Vec<Action>,
+    kept: bool,
+) {
     use super::chats::row_layout as layout;
     let palette = app.palette;
     let locale = app.locale;
@@ -287,13 +326,14 @@ fn row(app: &mut App, ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, theme::ROW_HEIGHT), Sense::hover());
     let response = ui
-        .interact(rect, row_id(&group.sender), Sense::click())
+        .interact(rect, row_id_in(&group.sender, kept), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     theme::reveal_focus(&response);
     let unseen = group.unseen() > 0;
     let stamp = crate::util::chat_stamp(locale, group.latest());
     let summary = row_summary(locale, group);
-    let name = group.title(locale);
+    let person = poster_name(app, group);
+    let name = poster_title(app, group, &person);
     let spoken = format!("{name}, {summary}, {stamp}");
     response.widget_info(|| {
         egui::WidgetInfo::selected(
@@ -323,7 +363,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action
         ui,
         &palette,
         avatar_rect,
-        &group.name,
+        &person,
         &group.sender,
         picture.as_deref(),
     );
@@ -572,11 +612,12 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         });
     }
     let stamp = crate::util::chat_stamp(locale, status.timestamp);
-    let title = group.title(locale);
+    let person = poster_name(app, &group);
+    let title = poster_title(app, &group, &person);
     let buttons = header(
         app,
         ui,
-        Some((&group.name, &group.sender)),
+        Some((&person, &group.sender)),
         &title,
         Some(&stamp),
         status.from_me,
