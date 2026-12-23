@@ -315,6 +315,20 @@ mod tests {
         assert_eq!(clocks.check(&mut watch, Some(1)), Verdict::Healthy);
     }
 
+    /// A dropped link is tried again after two seconds, then four, eight,
+    /// sixteen, and every thirty after that: quick enough to use a network
+    /// that comes back, slow enough to leave a long outage alone.
+    #[test]
+    fn the_reconnect_wait_doubles_up_to_the_longest() {
+        let mut wait = Duration::from_secs(2);
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            wait = super::super::next_reconnect_wait(wait);
+            waits.push(wait.as_secs());
+        }
+        assert_eq!(waits, vec![4, 8, 16, 30, 30, 30]);
+    }
+
     #[test]
     fn a_suspend_counted_by_the_monotonic_clock_is_caught_as_silence() {
         // Windows: `Instant` keeps counting through the suspend.

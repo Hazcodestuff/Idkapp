@@ -6633,6 +6633,21 @@ impl App {
             Refusal::Blocked => {
                 crate::i18n::gettext(self.locale, "Unblock this contact to send messages.")
             }
+            // A link that is coming back says so, and says the words are
+            // still there, rather than reading like a dead end.
+            Refusal::Offline
+                if matches!(
+                    self.link,
+                    LinkStatus::Disconnected { .. }
+                        | LinkStatus::Connecting
+                        | LinkStatus::Starting
+                ) =>
+            {
+                crate::i18n::gettext(
+                    self.locale,
+                    "Not sent: ZapFast is reconnecting to WhatsApp. Your message is still in the box.",
+                )
+            }
             Refusal::Offline => crate::i18n::gettext(
                 self.locale,
                 "Not sent: ZapFast is not connected to WhatsApp.",

@@ -1553,11 +1553,12 @@ fn confirm_delete_status(app: &mut App, ui: &mut egui::Ui, id: &str) {
         locale,
         "It is deleted for everyone who could see it. This cannot be undone.",
     );
+    let paragraphs: Vec<&str> = vec![&body];
     confirm_destructive(
         app,
         ui,
         &heading,
-        &[&body],
+        &paragraphs,
         &crate::i18n::gettext(locale, "Delete"),
         vec![Action::DeleteStatus { id: id.to_owned() }],
     );

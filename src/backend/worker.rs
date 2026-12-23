@@ -1415,6 +1415,10 @@ pub async fn run(
         link_previews_unknown,
         link_previews_reading: false,
         preview_fetch: None,
+        reconnect_at: None,
+        reconnect_wait: RECONNECT_FIRST,
+        reconnect_tries: 0,
+        connecting_since: None,
         online_wanted: false,
         online_changed: Instant::now(),
         online_sent: None,
@@ -1574,6 +1578,7 @@ pub async fn run(
             }
             _ = tick.tick() => {
                 worker.watch_link();
+                worker.retry_link();
                 worker.reveal_unconfirmed_after_grace();
                 worker.settle_presence();
                 worker.refresh_legacy_preferences();
@@ -1761,6 +1766,24 @@ const PRIVACY_GRACE: Duration = Duration::from_secs(10);
 
 /// How long ZapFast stays "available" after the window loses focus.
 const PRESENCE_LINGER: Duration = Duration::from_secs(10);
+
+/// The first wait before trying a dropped link again, and the longest one:
+/// a network that comes back is used within seconds, and an outage that
+/// lasts hours is not hammered.
+const RECONNECT_FIRST: Duration = Duration::from_secs(2);
+const RECONNECT_MOST: Duration = Duration::from_secs(30);
+/// How many plain reconnects are tried before the link is started over from
+/// the device store. A client that has lost its socket for good does not
+/// take a plain reconnect.
+const RECONNECT_REBUILD: u32 = 5;
+/// How long a reconnect may sit without reaching the link before it counts
+/// as failed and the link is started over.
+const RECONNECT_PATIENCE: Duration = Duration::from_secs(45);
+
+/// The wait before the next reconnect attempt: doubling, up to the longest.
+fn next_reconnect_wait(wait: Duration) -> Duration {
+    (wait * 2).min(RECONNECT_MOST)
+}
 
 /// The window owns every presence transition (#461). Left at the default
 /// `Automatic` policy, the client announces "available" whenever it connects
@@ -2047,6 +2070,16 @@ struct Worker {
     /// The stored phone setting could not be read at startup; it is read
     /// again when needed, and chats stay archived until it is.
     phone_unarchive_unread: bool,
+    /// When the next attempt to bring a dropped link back is due, and the
+    /// wait that attempt uses. Both are set only once the link has dropped
+    /// or is being brought back, so a slow first connect is left alone.
+    reconnect_at: Option<Instant>,
+    reconnect_wait: Duration,
+    /// How many plain reconnects have been tried since the link dropped.
+    reconnect_tries: u32,
+    /// When the link last started connecting, for a reconnect that never
+    /// lands.
+    connecting_since: Option<Instant>,
     /// Whether the window is focused and visible.
     online_wanted: bool,
     /// When `online_wanted` last changed.
@@ -3209,6 +3242,7 @@ impl Worker {
                     blocks_changed |= self.blocklist.ids.take().is_some();
                 }
             }
+            self.connecting_since = matches!(status, LinkStatus::Connecting).then(Instant::now);
             self.status = status.clone();
             self.emit(Event::Link(status));
             if blocks_changed {
@@ -3274,6 +3308,67 @@ impl Worker {
         }
         self.set_status(LinkStatus::Connecting);
         tokio::spawn(async move { client.reconnect_immediately().await });
+    }
+
+    /// Brings a dropped link back on its own. Nothing tells this process
+    /// when a network goes or comes back, so trying again is how a return is
+    /// noticed: at first every couple of seconds, then less often, and at
+    /// last by starting the link over from the device store, the way startup
+    /// does, since a client that has lost its socket for good does not take a
+    /// plain reconnect.
+    fn retry_link(&mut self) {
+        // Nothing to bring back: no drop has armed a retry, so the first
+        // connect of the session is left to take as long as it needs.
+        let Some(due) = self.reconnect_at else {
+            return;
+        };
+        let now = Instant::now();
+        if matches!(self.status, LinkStatus::Connecting) {
+            // A reconnect that never lands is a dropped link too.
+            if self
+                .connecting_since
+                .is_some_and(|since| now.duration_since(since) >= RECONNECT_PATIENCE)
+            {
+                log::warn!("link: the reconnect never landed, starting the link over");
+                self.rebuild_link();
+            }
+            return;
+        }
+        if !matches!(self.status, LinkStatus::Disconnected { .. }) || now < due {
+            return;
+        }
+        self.reconnect_tries = self.reconnect_tries.saturating_add(1);
+        self.reconnect_wait = next_reconnect_wait(self.reconnect_wait);
+        self.reconnect_at = Some(now + self.reconnect_wait);
+        if self.reconnect_tries > RECONNECT_REBUILD {
+            log::warn!("link: reconnecting has not worked, starting the link over");
+            self.rebuild_link();
+            return;
+        }
+        match self.client.clone() {
+            Some(client) => {
+                log::info!("link: reconnecting (attempt {})", self.reconnect_tries);
+                tokio::spawn(async move { client.reconnect_immediately().await });
+            }
+            None => self.rebuild_link(),
+        }
+    }
+
+    /// Schedules the first attempt at a dropped link.
+    fn arm_reconnect(&mut self) {
+        self.reconnect_tries = 0;
+        self.reconnect_wait = RECONNECT_FIRST;
+        self.reconnect_at = Some(Instant::now() + RECONNECT_FIRST);
+    }
+
+    /// Starts the link over from the device store, as startup does, and
+    /// keeps the retries armed in case that does not land either.
+    fn rebuild_link(&mut self) {
+        self.reconnect_tries = 0;
+        self.reconnect_wait = RECONNECT_FIRST;
+        self.reconnect_at = Some(Instant::now() + RECONNECT_FIRST);
+        self.set_status(LinkStatus::Connecting);
+        let _ = self.commands.send(Command::Relink);
     }
 
     fn set_syncing(&mut self, syncing: bool) {
@@ -4977,6 +5072,9 @@ impl Worker {
                 self.remember_identity(pn, lid, name);
                 self.drop_own_chat_calls();
                 self.set_status(LinkStatus::Connected);
+                self.reconnect_at = None;
+                self.reconnect_tries = 0;
+                self.reconnect_wait = RECONNECT_FIRST;
                 self.fetch_blocklist();
                 self.retry_message_removals();
                 self.refresh_communities();
@@ -5074,6 +5172,12 @@ impl Worker {
                     self.set_status(LinkStatus::Disconnected {
                         reason: disconnected.reason.to_string(),
                     });
+                }
+                // A drop is news only if the link was up, but the retry is
+                // armed either way: this process is told nothing when the
+                // network comes back, so trying again is how it is noticed.
+                if matches!(self.status, LinkStatus::Disconnected { .. }) {
+                    self.arm_reconnect();
                 }
             }
             E::LoggedOut(_) => self.on_logged_out().await,
@@ -10205,6 +10309,9 @@ impl Worker {
                 self.emit(Event::AccountRemoved);
             }
             Command::Reconnect => {
+                // The person asked, so the wait starts again from the first
+                // attempt rather than from wherever the backoff had reached.
+                self.arm_reconnect();
                 if let Some(client) = self.client.clone() {
                     tokio::spawn(async move { client.reconnect_immediately().await });
                 } else {
@@ -23044,6 +23151,10 @@ mod receipt_tests {
             link_previews_unknown: false,
             link_previews_reading: false,
             preview_fetch: None,
+            reconnect_at: None,
+            reconnect_wait: RECONNECT_FIRST,
+            reconnect_tries: 0,
+            connecting_since: None,
             online_wanted: false,
             online_changed: Instant::now(),
             online_sent: None,
