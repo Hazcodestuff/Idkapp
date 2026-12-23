@@ -13918,6 +13918,31 @@ impl Worker {
     }
 
     /// Dispatches a sticker with its explicit quote and returns both on refusal.
+    /// The sound a received sound sticker carries, when it is already on disk:
+    /// the newest message that carried this sticker whose own protobuf has an
+    /// audio sticker, with the audio file the downloader wrote beside it. A
+    /// send never waits for a download, so a sound that has not arrived means
+    /// a silent sticker rather than a slow one.
+    fn cached_sticker_sound(&self, path: &Path) -> Option<(PathBuf, String)> {
+        let shown = path.to_string_lossy();
+        let dir = self.dirs.media_cache_dir();
+        self.archive
+            .sticker_sound_sources(&shown, 12)
+            .ok()?
+            .into_iter()
+            .filter_map(|(chat, id, raw)| {
+                let message = wa::Message::decode_from_slice(&raw).ok()?;
+                let audio = sticker_audio_of(message.base_message())?;
+                let mime = audio
+                    .mimetype
+                    .clone()
+                    .unwrap_or_else(|| "audio/ogg".to_owned());
+                let file = media_path(&dir, &chat, &format!("{id}-audio"), &mime, None);
+                file.is_file().then_some((file, mime))
+            })
+            .next()
+    }
+
     fn send_sticker(
         &mut self,
         chat: ChatId,
@@ -13946,13 +13971,23 @@ impl Worker {
         let dir = self.dirs.media_cache_dir();
         let me = self.me();
         let locale = self.locale;
+        // The sound a received sound sticker came with, when it is already on
+        // disk. A send never waits for one to download.
+        let sound = self.cached_sticker_sound(&path);
 
         tokio::spawn(async move {
             let outcome = async {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|error| error.to_string())?;
-                let prepared = prepare_sticker(&client, bytes).await?;
+                let sound = match sound {
+                    Some((file, mime)) => tokio::fs::read(&file)
+                        .await
+                        .ok()
+                        .map(|bytes| (bytes, mime)),
+                    None => None,
+                };
+                let prepared = prepare_sticker(&client, bytes, sound).await?;
                 quoted_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new(), quote).await
             }
             .await;
@@ -16054,7 +16089,11 @@ async fn prepare_document(
 }
 
 /// Uploads a WebP sticker and builds its message without a library builder.
-async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, String> {
+async fn prepare_sticker(
+    client: &Client,
+    bytes: Vec<u8>,
+    sound: Option<(Vec<u8>, String)>,
+) -> Result<Prepared, String> {
     let (animated, width, height) = tokio::task::spawn_blocking({
         let bytes = bytes.clone();
         move || {
@@ -16071,23 +16110,37 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
         .upload(bytes.clone(), MediaType::Sticker, UploadOptions::default())
         .await
         .map_err(|error| error.to_string())?;
+    let mut sticker = wa::message::StickerMessage::default();
+    sticker.url = Some(upload.url);
+    sticker.direct_path = Some(upload.direct_path);
+    sticker.media_key = Some(upload.media_key.to_vec());
+    sticker.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+    sticker.file_sha256 = Some(upload.file_sha256.to_vec());
+    sticker.file_length = Some(upload.file_length);
+    sticker.mimetype = Some("image/webp".to_owned());
+    sticker.media_key_timestamp = Some(upload.media_key_timestamp);
+    sticker.is_animated = Some(animated);
+    sticker.width = Some(width);
+    sticker.height = Some(height);
+    // A sound sticker carries its sound as an audio message in this field, the
+    // one the receive side reads. A sticker whose sound never arrived goes out
+    // silent rather than waiting for it.
+    if let Some((sound, sound_mime)) = sound
+        && let Ok(sound_upload) = client
+            .upload(sound, MediaType::Audio, UploadOptions::default())
+            .await
+        && let Some(audio) = audio_message(
+            sound_upload,
+            AudioOptions::default().with_mimetype(sound_mime),
+        )
+        .audio_message
+        .into_option()
+    {
+        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(audio));
+    }
     let message = {
         let mut proto = wa::Message::default();
-        proto.sticker_message = MessageField::some({
-            let mut proto = wa::message::StickerMessage::default();
-            proto.url = Some(upload.url);
-            proto.direct_path = Some(upload.direct_path);
-            proto.media_key = Some(upload.media_key.to_vec());
-            proto.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
-            proto.file_sha256 = Some(upload.file_sha256.to_vec());
-            proto.file_length = Some(upload.file_length);
-            proto.mimetype = Some("image/webp".to_owned());
-            proto.media_key_timestamp = Some(upload.media_key_timestamp);
-            proto.is_animated = Some(animated);
-            proto.width = Some(width);
-            proto.height = Some(height);
-            proto
-        });
+        proto.sticker_message = MessageField::some(sticker);
         proto
     };
     Ok(Prepared {

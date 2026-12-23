@@ -2395,6 +2395,25 @@ impl Archive {
             .collect())
     }
 
+    /// The messages that carried the sticker at `path`, newest first, with
+    /// their raw protobuf, so a sticker's sound can be found again.
+    pub fn sticker_sound_sources(
+        &self,
+        path: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, Vec<u8>)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT chat, id, raw FROM messages
+             WHERE json_extract(content, '$.media.path') = ?1 AND raw IS NOT NULL
+             ORDER BY timestamp DESC
+             LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![path, limit as i64], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
     /// Returns undownloaded stickers we sent, newest first, for Recent.
     pub fn stickers_without_file(&self, limit: usize) -> Result<Vec<(String, String)>> {
         let mut statement = self.connection.prepare(
