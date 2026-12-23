@@ -732,6 +732,30 @@ fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
                         send.as_str(),
                     )
                     .clicked();
+                    // The heart fills once WhatsApp has taken the like, so a
+                    // tap that failed does not look like one that landed.
+                    let liked = app.status_likes.contains(&status.id);
+                    let heart = gettext(locale, "Like this status").into_owned();
+                    if theme::icon_button(
+                        ui,
+                        Icon::Heart,
+                        18.0,
+                        if liked {
+                            palette.accent
+                        } else {
+                            palette.secondary
+                        },
+                        palette.accent,
+                        heart.as_str(),
+                    )
+                    .clicked()
+                        && !liked
+                    {
+                        app.actions.push(Action::LikeStatus {
+                            id: status.id.clone(),
+                            sender: status.sender.clone(),
+                        });
+                    }
                     ui.add(
                         egui::TextEdit::singleline(&mut app.status_reply)
                             .id(egui::Id::unique("status-reply"))

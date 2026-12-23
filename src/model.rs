@@ -3125,6 +3125,12 @@ pub enum Action {
         sender: ChatId,
         text: String,
     },
+    /// Likes one status the person tapped the heart on. Nothing likes a post
+    /// on its own.
+    LikeStatus {
+        id: String,
+        sender: ChatId,
+    },
     /// Answers the ringing incoming call.
     AnswerCall,
     /// Declines the ringing incoming call.
