@@ -3118,6 +3118,13 @@ pub enum Action {
     DeleteStatus {
         id: String,
     },
+    /// Sends a reply the person typed to the poster of a status, as a direct
+    /// message that quotes the post.
+    ReplyToStatus {
+        id: String,
+        sender: ChatId,
+        text: String,
+    },
     /// Answers the ringing incoming call.
     AnswerCall,
     /// Declines the ringing incoming call.

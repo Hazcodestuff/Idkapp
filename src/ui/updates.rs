@@ -630,11 +630,18 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
             status.id.clone(),
         )));
     }
+    // A live post from someone else can be answered while it is shown.
+    let replyable = !status.from_me && status.is_live(crate::util::now());
     let mut actions = Vec::new();
     body(&palette, ui, |ui| {
         progress(ui, &palette, group.statuses.len(), index);
         ui.add_space(GAP);
-        let (card, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let room = if replyable { REPLY + GAP } else { 0.0 };
+        let size = vec2(
+            ui.available_width(),
+            (ui.available_height() - room).max(1.0),
+        );
+        let (card, _) = ui.allocate_exact_size(size, Sense::hover());
         ui.ctx()
             .data_mut(|data| data.insert_temp(card_rect_id(), card));
         post(app, ui, card, &status, &mut actions);
@@ -679,6 +686,10 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         {
             actions.push(Action::NextStatus);
         }
+        if replyable {
+            ui.add_space(GAP);
+            reply_bar(app, ui, &status);
+        }
     });
     // Arrow keys step through the run while no field holds the keyboard.
     if !ui.memory(|memory| memory.focused().is_some()) {
@@ -691,6 +702,71 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
         }
     }
     app.actions.extend(actions);
+}
+
+/// The height the viewer keeps for the reply bar under a post.
+const REPLY: f32 = 40.0;
+
+/// The field under a post that replies to its poster. A reply leaves only
+/// when the person writes it and sends it: Enter in the field, or the button.
+fn reply_bar(app: &mut App, ui: &mut egui::Ui, status: &StatusUpdate) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let hint = gettext(locale, "Reply to this status").into_owned();
+    let send = gettext(locale, "Send").into_owned();
+    let mut go = false;
+    let field = Frame::new()
+        .fill(palette.panel)
+        .corner_radius(egui::CornerRadius::same(theme::RADIUS))
+        .inner_margin(Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(REPLY - 12.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    go = theme::icon_button(
+                        ui,
+                        Icon::Send,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        send.as_str(),
+                    )
+                    .clicked();
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.status_reply)
+                            .id(egui::Id::unique("status-reply"))
+                            .hint_text(
+                                egui::RichText::new(&hint)
+                                    .color(palette.dim)
+                                    .font(theme::regular(15.0)),
+                            )
+                            .font(theme::regular(15.0))
+                            .text_color(palette.text)
+                            .frame(egui::Frame::NONE)
+                            .desired_width(ui.available_width()),
+                    )
+                })
+                .inner
+            })
+            .inner
+        });
+    theme::focus_outline(
+        ui,
+        field.inner.id,
+        field.response.rect,
+        f32::from(theme::RADIUS),
+    );
+    // The field keeps Enter for itself, so the send is read from the key
+    // press that took the focus away.
+    let entered =
+        field.inner.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+    if go || entered {
+        app.actions.push(Action::ReplyToStatus {
+            id: status.id.clone(),
+            sender: status.sender.clone(),
+            text: app.status_reply.clone(),
+        });
+    }
 }
 
 /// The round buttons on a card's edges that step through a run.
