@@ -2122,9 +2122,7 @@ fn paint_row_head(
             ui,
             palette,
             avatar_rect.center(),
-            avatar_rect.width() / 2.0
-                + super::updates::RING_GAP
-                + super::updates::RING_WIDTH / 2.0,
+            avatar_rect.width() / 2.0 + super::updates::RING_GAP + super::updates::RING_WIDTH / 2.0,
             unseen,
         );
     }
@@ -2626,6 +2624,25 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
         )
     {
         app.actions.push(Action::MarkUnread(chat.id.clone()));
+    }
+    // A message to send later, and the ones already waiting, from the chat
+    // itself: the composer's menu is one place, and a right-click on the chat
+    // is the other.
+    let schedule = crate::i18n::gettext(locale, "Schedule a message…");
+    if super::menu::item(ui, Some(Icon::Clock), &schedule) {
+        app.actions
+            .push(Action::ShowDialog(Dialog::ScheduleMessage {
+                chat: chat.id.clone(),
+            }));
+    }
+    let waiting = if app.scheduled.is_empty() {
+        crate::i18n::gettext(locale, "Scheduled messages").into_owned()
+    } else {
+        crate::i18n::gettext(locale, "Scheduled messages ({count})")
+            .replace("{count}", &app.scheduled.len().to_string())
+    };
+    if super::menu::item(ui, Some(Icon::Timer), &waiting) {
+        app.actions.push(Action::OpenScheduled);
     }
     let pin_label = if chat.pinned {
         crate::i18n::gettext(locale, "Unpin")
