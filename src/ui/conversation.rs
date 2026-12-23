@@ -2864,8 +2864,6 @@ struct View<'a> {
     pins: Option<&'a HashSet<String>>,
     /// Active pins of this chat, for the notices in the transcript.
     pin_notices: &'a [crate::archive::Pinned],
-    /// On-demand English translations keyed by message id.
-    translations: &'a HashMap<String, crate::model::Translation>,
     reaction: Option<&'a str>,
     /// The reaction picker was opened from the message's context menu.
     reaction_menu: bool,
@@ -8042,7 +8040,6 @@ pub(crate) fn list_menu(
         starred: marks.starred.then_some(&stars),
         pins: app.pins.get(&message.chat),
         pin_notices: &[],
-        translations: &app.translations,
     };
     context_menu(ui, &view, message, MenuOrigin::List, actions);
 }
@@ -14924,7 +14921,6 @@ END:VCARD"
             starred: None,
             pins: None,
             pin_notices: &[],
-            translations: &app.translations,
         };
         check(&view);
     }

@@ -248,8 +248,8 @@ impl Palette {
                     Self::messages_light()
                 }
             }
-            ThemeChoice::Glass => Self::glass(),
-            ThemeChoice::GlassLight => Self::glass_light(),
+            ThemeChoice::Glass => Self::glass_dark(),
+            ThemeChoice::GlassLight => Self::glass_light_palette(),
             ThemeChoice::Midnight => Self::midnight(),
             ThemeChoice::Nord => Self::nord(),
             ThemeChoice::TokyoNight => Self::tokyo_night(),
@@ -301,7 +301,7 @@ impl Palette {
     }
 
     /// Translucent frosted dark glass theme (uses the platform backdrop).
-    pub fn glass() -> Self {
+    pub fn glass_dark() -> Self {
         Self {
             dark: true,
             window: Color32::from_rgba_unmultiplied(0x14, 0x18, 0x20, 210),
@@ -330,7 +330,7 @@ impl Palette {
     }
 
     /// Translucent frosted light glass theme (uses the platform backdrop).
-    pub fn glass_light() -> Self {
+    pub fn glass_light_palette() -> Self {
         Self {
             dark: false,
             window: Color32::from_rgba_unmultiplied(0xf4, 0xf7, 0xfb, 222),
