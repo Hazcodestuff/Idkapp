@@ -1552,6 +1552,93 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             .data_mut(|data| data.insert_temp(card_rect_id(), card));
         ui.add_space(GAP);
         let radius = egui::CornerRadius::same(CARD_RADIUS);
+        if let Some(path) = app.status_video.clone() {
+            ui.painter().rect_filled(card, radius, palette.surface);
+            let area = card.shrink(PAD);
+            // The clip's own frame, with the play mark and the length a phone
+            // shows before it downloads the clip.
+            if let Some(thumbnail) = app.status_video_thumbnail.clone() {
+                let uri = "status-draft-video";
+                crate::image_cache::include(ui.ctx(), uri, &thumbnail);
+                ui.put(area, egui::Image::new(uri).max_size(area.size()));
+            } else {
+                theme::paint_icon(ui, Icon::Video, area, 28.0, palette.dim);
+            }
+            let disc = Rect::from_center_size(area.center(), Vec2::splat(48.0));
+            ui.painter().circle_filled(disc.center(), 24.0, palette.shadow);
+            theme::paint_icon(ui, Icon::Play, disc, 22.0, palette.text);
+            if let Some(seconds) = app.status_video_seconds {
+                let galley = ui.painter().layout_no_wrap(
+                    crate::util::duration(seconds),
+                    theme::medium(12.0),
+                    Color32::WHITE,
+                );
+                let pad = vec2(5.0, 2.0);
+                let label = Rect::from_min_max(
+                    area.max - galley.size() - pad * 2.0 - Vec2::splat(6.0),
+                    area.max - Vec2::splat(6.0),
+                );
+                ui.painter()
+                    .rect_filled(label, 4.0, Color32::from_black_alpha(150));
+                ui.painter().galley(label.min + pad, galley, Color32::WHITE);
+            }
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), controls),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    if theme::icon_button(
+                        ui,
+                        Icon::Trash,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        gettext(locale, "Remove the video").as_ref(),
+                    )
+                    .clicked()
+                    {
+                        app.status_video = None;
+                        app.status_video_thumbnail = None;
+                        app.status_video_seconds = None;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = GAP;
+                        let caption_id = egui::Id::unique("status-caption");
+                        let typing = ui.memory(|memory| memory.has_focus(caption_id));
+                        let sent_by_key = !posting
+                            && typing
+                            && ui.input_mut(|input| super::keys::take_plain(input, Key::Enter));
+                        let post = ui.add_enabled_ui(!posting, |ui| {
+                            theme::icon_button(
+                                ui,
+                                Icon::Send,
+                                18.0,
+                                palette.accent,
+                                palette.accent,
+                                gettext(locale, "Post").as_ref(),
+                            )
+                        });
+                        if post.inner.clicked() || sent_by_key {
+                            let caption = (!app.status_caption.trim().is_empty())
+                                .then(|| app.status_caption.trim().to_owned());
+                            actions.push(Action::PostStatusVideo {
+                                path: path.clone(),
+                                caption,
+                                repost: app.status_repost,
+                            });
+                        }
+                        ui.add(
+                            egui::TextEdit::multiline(&mut app.status_caption)
+                                .id(caption_id)
+                                .desired_rows(1)
+                                .hint_text(gettext(locale, "Caption").as_ref())
+                                .desired_width(ui.available_width()),
+                        );
+                    });
+                },
+            );
+            return;
+        }
         if let Some(path) = app.status_image.clone() {
             ui.painter().rect_filled(card, radius, palette.surface);
             let area = card.shrink(PAD);
@@ -1670,6 +1757,18 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                     .clicked()
                     {
                         actions.push(Action::PickStatusImage);
+                    }
+                    if theme::icon_button(
+                        ui,
+                        Icon::Video,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        gettext(locale, "Add a video").as_ref(),
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::PickStatusVideo);
                     }
                 });
             },
