@@ -2863,6 +2863,8 @@ struct View<'a> {
     copy_rows: Option<&'a std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// How far this chat's downloading attachments have got, by message.
     download_progress: Option<&'a HashMap<String, u8>>,
+    /// Translations asked for in this session, by message id.
+    translations: Option<&'a HashMap<String, crate::model::Translation>>,
 }
 
 /// How far `message`'s attachment download has got, once the worker has said.
@@ -3353,6 +3355,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         copy_rows: (!app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
             .then_some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        translations: Some(&app.translations),
     };
     let mut actions = Vec::new();
     let mut anchored = false;
@@ -6203,6 +6206,14 @@ fn bubble_frame(
                 None => content(ui, view, message, cap, reserve, actions),
             }
         };
+        // A translation sits under what was said, dim and apart, so it reads
+        // as a second voice and never as the words themselves.
+        if let Some(translation) = view
+            .translations
+            .and_then(|translations| translations.get(&message.id))
+        {
+            translation_line(ui, view, translation);
+        }
         if over_picture && let Some(picture) = slot {
             footer_over_picture(ui, view, message, picture, starred, pinned, actions);
         } else {
@@ -7905,6 +7916,33 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
     .collect()
 }
 
+/// A message's translation, under its words: dim and in italics, so it reads
+/// as a second voice. A failure says what went wrong there, so he is never
+/// left looking at nothing, and text already in English says so.
+fn translation_line(ui: &mut egui::Ui, view: &View<'_>, translation: &crate::model::Translation) {
+    use crate::model::Translation;
+    let palette = view.palette;
+    let (text, colour) = match translation {
+        Translation::Asked => (
+            crate::i18n::gettext(view.locale, "Translating…").into_owned(),
+            palette.dim,
+        ),
+        Translation::Done(text) => (text.clone(), palette.secondary),
+        Translation::English => (
+            crate::i18n::gettext(view.locale, "Already in English").into_owned(),
+            palette.dim,
+        ),
+        Translation::Failed(error) => (error.clone(), palette.danger),
+    };
+    ui.add_space(2.0);
+    ui.label(
+        egui::RichText::new(text)
+            .font(theme::regular(14.0))
+            .italics()
+            .color(colour),
+    );
+}
+
 /// Where a message menu was opened from. A starred row has no composer, no
 /// selection bar, and no revoke window of its own, so the entries that need one
 /// ask for the chat to be opened at the message first.
@@ -7969,6 +8007,7 @@ pub(crate) fn list_menu(
         account_receipts_off: app.account_receipts_off,
         copy_rows: Some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        translations: Some(&app.translations),
         selecting: false,
         motion_playing: None,
         starred: marks.starred.then_some(&stars),
@@ -8213,6 +8252,22 @@ fn context_menu(
             });
         }
         actions.push(Action::Reply(message.id.clone()));
+    }
+    // Only words can be translated: a sticker, a voice note, or a picture
+    // with no caption offers nothing to translate.
+    if let Some(text) = message.content.translatable()
+        && item(
+            ui,
+            Icon::Info,
+            &crate::i18n::gettext(view.locale, "Translate to English"),
+        )
+    {
+        actions.push(Action::TranslateMessage {
+            chat: chat.clone(),
+            message: message.id.clone(),
+            text: text.to_owned(),
+        });
+        ui.close();
     }
     if message.edited
         && item(
@@ -14834,6 +14889,7 @@ END:VCARD"
             account_receipts_off: false,
             copy_rows: Some(app.copy_rows.as_ref()),
             download_progress: None,
+            translations: None,
             selecting: false,
             motion_playing: None,
             starred: None,
