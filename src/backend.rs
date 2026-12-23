@@ -1286,10 +1286,6 @@ pub enum Command {
         paths: Vec<PathBuf>,
         documents: bool,
     },
-    /// What is waiting to go, after a change to the queue.
-    ScheduledMessages {
-        messages: Vec<crate::model::ScheduledMessage>,
-    },
     /// Internal uploaded attachment ready for archiving and sending.
     Outbound {
         chat: ChatId,
@@ -1438,6 +1434,10 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    /// What is waiting to go, after a change to the queue.
+    ScheduledMessages {
+        messages: Vec<crate::model::ScheduledMessage>,
+    },
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,

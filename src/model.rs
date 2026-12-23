@@ -855,8 +855,6 @@ pub struct Reaction {
     pub emoji: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
 /// A translation asked for on one message, kept against the message's id so
 /// asking twice does not translate twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -871,6 +869,8 @@ pub enum Translation {
     Failed(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Content {
     Text {
         text: String,
@@ -2833,7 +2833,6 @@ pub struct InfoPanel {
     pub view: InfoView,
 }
 
-#[derive(Clone, Debug, PartialEq)]
 /// A message the person wrote and asked to send later. Until it goes out it
 /// is the only copy of the words.
 #[derive(Clone, Debug, PartialEq)]
@@ -2850,7 +2849,6 @@ pub struct ScheduledMessage {
     /// that could not carry it: it waits on the list for him to send it.
     pub held: bool,
     /// It is on its way to the server right now, and waits for the answer.
-    #[serde(default)]
     pub sending: bool,
 }
 
@@ -2858,6 +2856,7 @@ pub struct ScheduledMessage {
 /// minutes of startup is fine, an hour is not.
 pub const SCHEDULED_GRACE_SECS: i64 = 5 * 60;
 
+#[derive(Clone, PartialEq, Debug)]
 pub enum Dialog {
     Shortcuts,
     /// Writes a message to send at a time the person picks.

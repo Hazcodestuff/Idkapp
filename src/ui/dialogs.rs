@@ -1066,7 +1066,7 @@ fn schedule_message(app: &mut App, ui: &mut egui::Ui, chat: &str) {
             theme::regular(13.0),
             palette.dim,
         ),
-    }
+    };
     let ready = !app.schedule_text.trim().is_empty() && ahead.is_some();
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
