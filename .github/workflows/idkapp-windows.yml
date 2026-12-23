@@ -36,6 +36,9 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: Build
+        # The commit, so the About window can say which build this is.
+        env:
+          ZAPFAST_BUILD: ${{ github.sha }}
         run: cargo build --locked --release --target ${{ matrix.target }}
       - name: Package
         shell: bash
