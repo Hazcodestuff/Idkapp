@@ -6277,6 +6277,31 @@ impl Worker {
                 label: tag,
             });
         }
+        // A tag change arrives as its own protocol message in the group, not
+        // on every message a member sends, so that is the carrier that keeps
+        // the pills current.
+        if !from_me
+            && let Some(protocol) = base.protocol_message.as_option()
+            && protocol.r#type
+                == Some(wa::message::protocol_message::Type::GroupMemberLabelChange)
+            && let Some(label) = protocol.member_label.as_option()
+        {
+            let tag = label.label.as_deref().unwrap_or("").trim().to_owned();
+            let stored = if tag.is_empty() {
+                self.archive.clear_member_label(&chat, &sender).is_ok()
+            } else {
+                self.archive
+                    .set_member_label(&chat, &sender, &tag, info.timestamp.as_millis() as i64)
+                    .is_ok()
+            };
+            if stored {
+                self.emit(Event::MemberLabel {
+                    chat: chat.clone(),
+                    member: sender.clone(),
+                    label: tag,
+                });
+            }
+        }
 
         if let Some(protocol) = base.protocol_message.as_option() {
             use wa::message::protocol_message::Type;

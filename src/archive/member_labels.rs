@@ -44,6 +44,15 @@ impl Archive {
         Ok(())
     }
 
+    /// Forgets a member's tag, for when they cleared it.
+    pub fn clear_member_label(&self, chat: &str, member: &str) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM member_labels WHERE chat = ?1 AND member = ?2",
+            params![chat, member],
+        )?;
+        Ok(())
+    }
+
     /// Every tag seen in this chat, by member.
     pub fn member_labels(&self, chat: &str) -> Result<Vec<(String, String)>> {
         let mut statement = self
