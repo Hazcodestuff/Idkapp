@@ -167,6 +167,24 @@ pub fn senders(statuses: &[StatusUpdate], keep: bool) -> Vec<ChatId> {
     senders
 }
 
+/// Names are resolved when drawn, so contact changes also reach posts that
+/// were filed earlier. Keep the archived label when there is no saved name.
+fn groups_for_app(app: &App) -> Vec<Group> {
+    let mut groups = grouped(&app.statuses);
+    for group in &mut groups {
+        if !group.ours()
+            && let Some(name) = app
+                .contacts
+                .get(&group.sender)
+                .and_then(|contact| contact.full_name.as_ref())
+                .filter(|name| !name.trim().is_empty())
+        {
+            group.name.clone_from(name);
+        }
+    }
+    groups
+}
+
 /// Stable id of a poster's row, for tests.
 /// The kept posts that are no longer live, or that their poster took back,
 /// grouped by poster for the Past updates section: the newest run first, and
@@ -265,7 +283,7 @@ fn poster_title(app: &App, group: &Group, person: &str) -> String {
 pub fn list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     schedule_expiry(ui.ctx(), &app.statuses);
-    let groups = grouped(&app.statuses);
+    let groups = groups_for_app(app);
     let kept = if app.settings.keep_statuses {
         past(&app.statuses)
     } else {
@@ -684,7 +702,15 @@ fn viewer(app: &mut App, ui: &mut egui::Ui, sender: &str) {
     let posts = run(&app.statuses, sender, app.settings.keep_statuses);
     let Some(group) = posts.first().map(|first| Group {
         sender: sender.to_owned(),
-        name: first.display_name(),
+        // The name is the contact's, when there is one: a contact renamed
+        // since the post was filed still reads right.
+        name: app
+            .contacts
+            .get(sender)
+            .and_then(|contact| contact.full_name.as_ref())
+            .filter(|name| !name.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| first.display_name()),
         statuses: posts.clone(),
     }) else {
         // The poster's statuses expired or were revoked: the page closes the
@@ -1877,6 +1903,65 @@ mod tests {
         );
         assert_eq!(ada.unseen(), 1);
         assert_eq!(ada.latest(), now - 100);
+    }
+
+    #[test]
+    fn updates_prefer_current_saved_names_without_changing_the_posts() {
+        use crate::model::Contact;
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        let now = crate::util::now();
+        let saved = "12025550101@s.whatsapp.net";
+        let unsaved = "12025550102@s.whatsapp.net";
+        let unnamed = "12025550103@s.whatsapp.net";
+        let own = "me@s.whatsapp.net";
+        let post = |sender, name: Option<&str>| {
+            let mut post = status(sender, sender, now, false);
+            post.sender_name = name.map(str::to_owned);
+            post
+        };
+        app.statuses = vec![
+            post(saved, Some("Profile name")),
+            post(unsaved, Some("Visitor")),
+            post(unnamed, None),
+            post(own, Some("My profile")),
+        ];
+        let contact = |id: &str, name: Option<&str>| Contact {
+            id: id.into(),
+            full_name: name.map(str::to_owned),
+            push_name: Some("Profile name".into()),
+            saved: name.is_some(),
+            ..Contact::default()
+        };
+        for entry in [
+            contact(saved, Some("Saved name")),
+            contact(unsaved, None),
+            contact(unnamed, Some("   ")),
+            contact(own, Some("Own address-book name")),
+        ] {
+            app.contacts.insert(entry.id.clone(), entry);
+        }
+
+        let title = |app: &App, sender| {
+            groups_for_app(app)
+                .into_iter()
+                .find(|group| group.sender == sender)
+                .unwrap()
+                .title(Locale::English)
+        };
+        assert_eq!(title(&app, saved), "Saved name");
+        assert_eq!(title(&app, unsaved), "Visitor");
+        assert_eq!(title(&app, unnamed), "12025550103");
+        assert_eq!(title(&app, own), "My status");
+
+        app.contacts
+            .insert(saved.into(), contact(saved, Some("New name")));
+        assert_eq!(title(&app, saved), "New name");
+        assert_eq!(app.statuses[0].sender_name.as_deref(), Some("Profile name"));
     }
 
     #[test]
