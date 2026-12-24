@@ -27,6 +27,24 @@ const FILTERS: [(Option<&str>, &str); 4] = [
 pub(super) fn panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
+    // A way out that does not depend on the list header, so the grid can
+    // never trap the reader in it.
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 6))
+        .show(ui, |ui| {
+            if theme::icon_button(
+                ui,
+                Icon::ArrowLeft,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(locale, "Back to chats"),
+            )
+            .clicked()
+            {
+                app.show_gallery = false;
+            }
+        });
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(14, 6))
         .show(ui, |ui| {

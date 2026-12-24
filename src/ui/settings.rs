@@ -1084,7 +1084,7 @@ fn sections(app: &App) -> Vec<Section> {
     );
     about_section.block(
         vec![
-            "ZapFast".into(),
+            app.settings.app_name().to_owned(),
             translated(locale, "Keyboard shortcuts"),
             translated(locale, "Source code"),
         ],
