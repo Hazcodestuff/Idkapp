@@ -1084,7 +1084,7 @@ fn sections(app: &App) -> Vec<Section> {
     );
     about_section.block(
         vec![
-            app.settings.app_name().to_owned(),
+            app.settings.app_name().to_owned().into(),
             translated(locale, "Keyboard shortcuts"),
             translated(locale, "Source code"),
         ],
